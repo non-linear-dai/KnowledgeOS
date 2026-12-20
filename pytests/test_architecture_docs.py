@@ -26,6 +26,10 @@ def test_architecture_detects_source_drift_and_rejects_unsafe_references(tmp_pat
     source.parent.mkdir()
     source.write_bytes(b"a\r\n")
     first = architecture.snapshot(tmp_path)
+    metadata = tmp_path / "prototype/ontology-studio/app/.DS_Store"
+    metadata.parent.mkdir(parents=True)
+    metadata.write_bytes(b"local Finder metadata")
+    assert architecture.snapshot(tmp_path) == first
     source.write_bytes(b"a\n")
     assert architecture.snapshot(tmp_path) == first
     source.write_bytes(b"b\n")

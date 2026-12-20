@@ -21,7 +21,7 @@ PATTERNS = ("src/**/*.py", "src/**/*.swift", "pytests/test_extraction_materials.
 
 def snapshot(root):
     paths = {path.relative_to(root).as_posix(): path for pattern in PATTERNS for path in root.glob(pattern)
-             if path.is_file() and path.name != ".gitkeep"}
+             if path.is_file() and path.name not in {".gitkeep", ".DS_Store"}}
     return {name: hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
             for name, path in sorted(paths.items()) if name not in OUTPUTS}
 
