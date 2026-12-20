@@ -1,0 +1,147 @@
+{
+  "kind": "synthetic",
+  "materials": [
+    {
+      "file": "materials/ledger.csv",
+      "concept": "equipment",
+      "expected": [
+        {
+          "key": "EQ-701",
+          "predicate": "rated_power",
+          "literal": "7.5",
+          "unit": "kW",
+          "quote": "7.5",
+          "node_id": "equipment:eq-701"
+        },
+        {
+          "key": "EQ-702",
+          "predicate": "rated_power",
+          "literal": "11",
+          "unit": "kW",
+          "quote": "11",
+          "node_id": "equipment:eq-702"
+        }
+      ]
+    },
+    {
+      "file": "materials/ledger.xlsx",
+      "concept": "equipment",
+      "expected": [
+        {
+          "key": "EQ-701",
+          "predicate": "rated_power",
+          "literal": "7.5",
+          "unit": "kW",
+          "quote": "7.5",
+          "node_id": "equipment:eq-701"
+        },
+        {
+          "key": "EQ-702",
+          "predicate": "rated_power",
+          "literal": "11",
+          "unit": "kW",
+          "quote": "11",
+          "node_id": "equipment:eq-702"
+        },
+        {
+          "key": "EQ-703",
+          "predicate": "rated_power",
+          "literal": "15",
+          "unit": "kW",
+          "quote": "15",
+          "node_id": "equipment:eq-703"
+        }
+      ]
+    },
+    {
+      "file": "materials/check.docx",
+      "concept": "equipment",
+      "expected": [
+        {
+          "key": "EQ-701",
+          "predicate": "rated_power",
+          "literal": "7.5",
+          "unit": "kW",
+          "quote": "7.5",
+          "node_id": "equipment:eq-701"
+        },
+        {
+          "key": "EQ-702",
+          "predicate": "rated_power",
+          "literal": "11",
+          "unit": "kW",
+          "quote": "11",
+          "node_id": "equipment:eq-702"
+        }
+      ]
+    },
+    {
+      "file": "materials/spec.pptx",
+      "concept": "equipment",
+      "expected": [
+        {
+          "key": "EQ-710",
+          "predicate": "rated_power",
+          "literal": "7.5",
+          "unit": "kW",
+          "quote": "7.5 kW",
+          "node_id": "equipment:eq-710"
+        }
+      ]
+    },
+    {
+      "file": "materials/spec.pdf",
+      "concept": "equipment",
+      "expected": [
+        {
+          "key": "EQ-710",
+          "predicate": "rated_power",
+          "literal": "7.5",
+          "unit": "kW",
+          "quote": "7.5 kW",
+          "node_id": "equipment:eq-710"
+        }
+      ]
+    },
+    {
+      "file": "materials/meeting.srt",
+      "concept": "equipment",
+      "expected": [
+        {
+          "key": "EQ-710",
+          "predicate": "rated_power",
+          "literal": "7.5",
+          "unit": "kW",
+          "quote": "7.5 kW",
+          "node_id": "equipment:eq-710"
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "query": "Acme Industrial Systems",
+      "expected_id": "org:acme"
+    },
+    {
+      "query": "org:acme",
+      "expected_id": "org:acme"
+    },
+    {
+      "query": "Factory Automation Market",
+      "expected_id": "market:industrial-automation"
+    },
+    {
+      "query": "governed delivery milestone",
+      "expected_id": "task:atlas-m1"
+    },
+    {
+      "query": "SERVO-MODULE-X1",
+      "expected_id": "product:servo-module"
+    },
+    {
+      "query": "Project risk assessed as medium",
+      "expected_id": "project:atlas"
+    }
+  ]
+}

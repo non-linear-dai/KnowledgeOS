@@ -51,6 +51,9 @@ export function ProposalChanges({ change }: { change: ChangeRecord }) {
           {displayed[i].map((row, j) => <option key={j} value={`${i}:${j}`}>{row.field}</option>)}
         </optgroup>)}
       </select>}
+    {Array.isArray(change.patch) && change.patch[0]?.path === "" && <details className="change-supporting">
+      <summary>查看分类、来源与完整属性</summary><ReadableContent value={change.patch[0].value}/>
+    </details>}
     {sections.map((section, index) => {
       const rows = displayed[index];
       return <details className="change-comparison" open key={section.id}>

@@ -461,6 +461,10 @@ class Compiler:
                           (node["id"], json_text(card), now))
             searchable = "\n".join(str(item["value"].get("literal", "")) for item in assertions
                                    if self.registry.predicates[item["predicate"]].get("policy", {}).get("embedding") is True)
+            search_keys = [node["id"], node["natural_key"] or "", *json.loads(node["aliases_json"])]
+            attrs = [json_text(value) for key, value in card["attrs"].items()
+                     if self.registry.predicates[key].get("policy", {}).get("embedding") is True]
+            searchable = "\n".join([*search_keys, *attrs, searchable])
             if self.db.fts_enabled:
                 self.db.write("DELETE FROM node_fts WHERE node_id=?", (node["id"],))
                 self.db.write("INSERT INTO node_fts(node_id,label,body) VALUES(?,?,?)", (node["id"], node["label"], node["narrative"] + "\n" + searchable))

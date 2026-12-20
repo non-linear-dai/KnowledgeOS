@@ -103,8 +103,8 @@ function Shell({ children }: { children: ReactNode }) {
     const load = () => {
       controller.abort(); controller = new AbortController();
       const signal = controller.signal;
-      void request<{ data: { counts: { can_approve: number } } }>("/v1/inbox", { signal })
-        .then(result => { if (!signal.aborted) setPendingReviews(result.data.counts.can_approve); })
+      void request<{ data: { maintenance_count?: number; counts: { can_approve: number } } }>("/v1/inbox", { signal })
+        .then(result => { if (!signal.aborted) setPendingReviews(result.data.counts.can_approve + (result.data.maintenance_count ?? 0)); })
         .catch(() => { if (!signal.aborted) setPendingReviews(null); });
     };
     load();
@@ -154,7 +154,7 @@ function Shell({ children }: { children: ReactNode }) {
           <span className="account-avatar" aria-hidden="true">{(session.label ?? session.principal.replace(/^.*:/, "")).slice(0, 1).toUpperCase()}</span>
           <span className="navigation-account-copy"><strong>{session.label ?? session.principal}</strong><span>{session.principal}</span></span>
         </button></NavigationHint>
-        <div className="navigation-version"><span>KnowledgeOS · 4.5</span><span>{navigation.pinned ? "已固定展开" : "图标导航"}</span></div>
+        <div className="navigation-version"><span>KnowledgeOS · 4.6</span><span>{navigation.pinned ? "已固定展开" : "图标导航"}</span></div>
       </div>
     </aside>
     <button className="navigation-backdrop" hidden={collapsed} aria-label="关闭工作区导航" onClick={() => dispatchNavigation({ type: "close" })} />

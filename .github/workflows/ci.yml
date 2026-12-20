@@ -33,6 +33,7 @@ jobs:
       - run: knowledgeos doctor
       - run: knowledgeos rebuild
       - run: knowledgeos verify-ledger
+      - run: knowledgeos evaluate-personal --suite evaluation/extraction/personal-suite.json
       - run: knowledgeos extract-v2-evaluate --suite evaluation/extraction/demo-suite.json --predictions evaluation/extraction/demo-predictions.json
 
   studio:

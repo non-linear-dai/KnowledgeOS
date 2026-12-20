@@ -126,6 +126,8 @@ def parser():
     sub.add_argument("--actor", required=True)
     sub = commands.add_parser("extract-v2-precheck", help="extraction protocol v2: precheck an extraction_submission")
     sub.add_argument("--submission", required=True)
+    sub = commands.add_parser("evaluate-personal", help="score local files and searches against a personal gold suite")
+    sub.add_argument("--suite", required=True)
     sub = commands.add_parser("extract-v2-evaluate", help="score saved extraction outputs against a gold suite in disposable workspaces")
     sub.add_argument("--suite", required=True, help="gold suite JSON manifest")
     sub.add_argument("--predictions", required=True, help="saved Agent submissions for the suite")
@@ -161,12 +163,14 @@ def parser():
     sub.add_argument("id")
     sub.add_argument("--publisher", required=True)
     sub.add_argument("--source-revision", required=True)
-    for name in ("backup", "restore"):
+    for name in ("backup", "restore", "init-personal", "backup-full", "restore-full"):
         sub = commands.add_parser(name)
         sub.add_argument("directory")
     sub = commands.add_parser("serve")
     sub.add_argument("--bind", default="127.0.0.1")
     sub.add_argument("--port", type=int, default=8787)
+    sub = commands.add_parser("personal-serve", help="local accounts only, no development tokens")
+    sub.add_argument("--port", type=int, default=8887)
     sub = commands.add_parser("dev-serve", help="loopback-only development API with a fixed local admin token")
     sub.add_argument("--port", type=int, default=8787)
     return root
@@ -248,12 +252,20 @@ def run(argv=None):
         checks["healthy"] = checks["control_dir"] and checks["knowledge_dir"]
         print(json.dumps(checks, ensure_ascii=False, indent=2))
         return 0 if checks["healthy"] else 1
+    if args.command == "evaluate-personal":
+        from .personal_evaluation import evaluate_personal
+        report = evaluate_personal(config, args.suite)
+        print(json.dumps({"data": report}, ensure_ascii=False, indent=2))
+        return 0 if report["passed"] else 1
     if args.command == "extract-v2-evaluate":
         from .extraction_evaluation import evaluate
         report = evaluate(config, args.suite, args.predictions)
         print(json.dumps({"data": report}, ensure_ascii=False, indent=2))
         return 0 if report["passed"] else 1
-    if args.command == "backup":
+    if args.command in ("init-personal", "backup-full", "restore-full"):
+        from .recovery import workspace_bundle
+        result = workspace_bundle(config, args.directory, args.command)
+    elif args.command == "backup":
         result = backup(config, args.directory)
     elif args.command == "restore":
         result = restore(config, args.directory)
@@ -368,9 +380,10 @@ def run(argv=None):
                 result = service.review_changeset(id=args.id, reviewer=args.reviewer, decision=args.decision)
             elif command == "publish-changeset":
                 result = service.publish_changeset(id=args.id, publisher=args.publisher, source_revision=args.source_revision)
-            elif command in ("serve", "dev-serve"):
+            elif command in ("serve", "dev-serve", "personal-serve"):
                 bind = args.bind if command == "serve" else "127.0.0.1"
-                auth = AccessControl.from_env() if command == "serve" else local_dev_access_control()
+                auth = (AccessControl() if command == "personal-serve" else
+                        AccessControl.from_env() if command == "serve" else local_dev_access_control())
                 server = KnowledgeServer((bind, args.port), service, auth)
                 print(f"KnowledgeOS API listening on http://{bind}:{args.port}", file=sys.stderr)
                 try:

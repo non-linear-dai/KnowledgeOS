@@ -183,6 +183,10 @@ class InstanceDirectory:
                                              (row["subject_id"], row["type"])):
                 if json.loads(candidate.pop("value_json")) == data["value"]:
                     sources.append(candidate)
+            from .maintenance import evidence as lookup_evidence
+            for item in lookup_evidence(self.service, row["id"]):
+                sources.append(item["document_id"])
+                evidence.append(item["ref"])
             node_ref(row["subject_id"])
         elif row["record_kind"] == "edge":
             # The opaque identity includes validity and the optional reification ID.
@@ -204,5 +208,11 @@ class InstanceDirectory:
                 assertion = self.db.first("SELECT node_id FROM assertion WHERE id=?", (ref.get("assertion_id", ""),))
                 if assertion:
                     node_ref(assertion["node_id"])
+        if row["record_kind"] in ("attribute", "assertion", "edge"):
+            from .maintenance import alerts
+            target = (f"{row['subject_id']}->{row['type']}->{row['target_id']}"
+                      if row["record_kind"] == "edge" else row["id"])
+            if warnings := [a for a in alerts(self.service, row["subject_id"]) if a["target"] == target]:
+                data["evidence_alerts"] = warnings
         return {"summary": summary, "data": data, "source_refs": sources, "evidence_refs": evidence,
                 "references": list({ref["key"]: ref for ref in references}.values())}

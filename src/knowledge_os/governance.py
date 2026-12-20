@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 from pathlib import Path
 import tempfile
 
@@ -269,7 +270,7 @@ class ChangePlan:
         self.verify(target_source, expected)
         return self.revision(target_source)
 
-    def apply_approved_instance(self, target_source, patch, operations, expected):
+    def apply_approved_instance(self, target_source, patch, operations, expected, *, maintenance=False):
         """Atomically apply a reviewed instance patch to its authored Markdown file."""
         if operations or not target_source.startswith("knowledge/entities/") or not target_source.endswith(".md") or "," in target_source:
             raise ValidationError("instance application requires one knowledge/entities Markdown target")
@@ -277,11 +278,17 @@ class ChangePlan:
             raise ValidationError("instance application requires additive or replacement JSON patches")
         allowed = ("/knowledge/attrs/", "/knowledge/assertions/-", "/knowledge/relations/-",
                    "/base/node/label", "/base/node/aliases", "/base/version/entity_revision")
+        def permitted(item):
+            path = item.get("path", "")
+            if maintenance:
+                return item["op"] == "replace" and (path in ("/base/lifecycle/state", "/base/version/entity_revision")
+                    or bool(re.fullmatch(r"/knowledge/assertions/[0-9]+/epistemic/status", path)))
+            return path.startswith(allowed)
         original_path = self.paths(target_source)[target_source]
         if original_path is None:
             if len(patch) != 1 or patch[0].get("op") != "add" or patch[0].get("path") != "":
                 raise ValidationError("new instance requires one root add patch")
-        elif any(not any(item.get("path", "").startswith(prefix) for prefix in allowed) for item in patch):
+        elif any(not permitted(item) for item in patch):
             raise ValidationError("instance patch changes a protected identity or envelope field")
         documents = self.staged_documents(target_source, patch, operations)
         if {name: digest(document) for name, document in documents.items()} != expected:

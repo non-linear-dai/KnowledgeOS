@@ -18,3 +18,5 @@ __pycache__/
 /runtime/preview-logs/
 /runtime/assistant.env
 /.preview-tools/
+
+/.personal/

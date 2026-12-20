@@ -777,11 +777,29 @@ class ExtractionV2:
             affected = {old: "removed" for old in diff["removed"]}
             affected.update({old: "changed" for old, _ in diff["changed"]})
             if affected:
-                placeholders = ",".join("?" for _ in affected)
-                for row in self.db.execute(f"""SELECT DISTINCT target,block_id FROM durable.extraction_fact_evidence
-                  WHERE document_id=? AND document_version=? AND block_id IN ({placeholders}) ORDER BY target,block_id""",
-                                           (document["id"], previous["document_version"], *affected)):
-                    at_risk.append({"target": row["target"], "block_id": row["block_id"], "change": affected[row["block_id"]]})
+                # Walk only uninterrupted, content-equivalent alignments, including pre-4.6
+                # snapshots. An intermediate "already_present" creates no evidence row.
+                cursor, seen, hits = previous, set(), set()
+                lineage = {key: key for key in affected}
+                while cursor and lineage and cursor["document_version"] not in seen:
+                    version = cursor["document_version"]
+                    seen.add(version)
+                    for row in self.db.execute("""SELECT e.target,e.block_id FROM durable.extraction_fact_evidence e
+                        LEFT JOIN changeset c ON e.changeset_id=c.id
+                        WHERE e.document_id=? AND e.document_version=?
+                        AND coalesce(c.status,'') NOT IN ('rejected','changes_requested')""", (document["id"], version)):
+                        if row["block_id"] in lineage:
+                            hits.add((row["target"], lineage[row["block_id"]]))
+                    if not cursor["previous_version"]:
+                        break
+                    parent = self.db.first("""SELECT document_version,previous_version,blocks_json
+                        FROM durable.extraction_source WHERE document_id=? AND document_version=?""",
+                        (document["id"], cursor["previous_version"]))
+                    if parent:
+                        links = self._diff(json.loads(parent["blocks_json"]), json.loads(cursor["blocks_json"]))["aligned"]
+                        lineage = {old: lineage[new] for old, new in links.items() if new in lineage}
+                    cursor = parent
+                at_risk = [dict(target=t, block_id=b, change=affected[b]) for t, b in sorted(hits)]
             receipt["facts_at_risk"] = at_risk
         receipt["issues"] = issues
         now = utcnow()
@@ -798,9 +816,10 @@ class ExtractionV2:
                            previous["document_version"] if previous else None, actor, now, json_text(receipt)))
             for item in at_risk:
                 self._review(kind="extraction_fact_at_risk", target=item["target"], default=70,
-                             reason=f"来源 {document['id']} 新版本 {document['version']} 中证据块已{('删除' if item['change'] == 'removed' else '修改')}",
+                             reason=f"来源 {document.get('title') or document['id']} 新版本 {document['version']} 中证据块已{('删除' if item['change'] == 'removed' else '修改')}",
                              details={**item, "document_id": document["id"], "document_version": document["version"],
-                                      "previous_version": previous["document_version"]})
+                                      "previous_version": previous["document_version"],
+                                      "new_block_id": dict(diff["changed"]).get(item["block_id"])})
             self.service.audit.stage(event_type="extraction_source_registered", actor=actor, target_id=document["id"],
                                      source_ref=document["locator"], after_hash=document["content_hash"],
                                      reason="extraction v2 source document registered",
@@ -1900,6 +1919,8 @@ class _Evaluation:
                 if record["outcome"] == "matched":
                     operations.append({"op": "replace" if predicate_id in current_attrs else "add",
                                        "path": "/knowledge/attrs/" + predicate_id.replace("~", "~0").replace("/", "~1"), "value": value})
+                    if predicate_id in current_attrs:
+                        operations[-1]["before"] = current_attrs[predicate_id]
                 evidence_targets += [(f"{record['node_id']}#{predicate_id}", anchor["block_id"]) for anchor in field["anchors"]]
             else:
                 supersedes = None
@@ -1942,7 +1963,7 @@ class _Evaluation:
             if added_aliases:
                 base["node"]["aliases"] = aliases + added_aliases
                 operations.append({"op": "replace" if "aliases" in authored["base"]["node"] else "add", "path": "/base/node/aliases",
-                                   "value": base["node"]["aliases"]})
+                                   "value": base["node"]["aliases"], "before": aliases})
             for assertion in new_assertions:
                 operations.append({"op": "add", "path": "/knowledge/assertions/-", "value": assertion})
             for relation in new_relations:
@@ -1951,7 +1972,7 @@ class _Evaluation:
                 return
             revision = int(base["version"]["entity_revision"]) + 1
             base["version"]["entity_revision"] = revision
-            operations.append({"op": "replace", "path": "/base/version/entity_revision", "value": revision})
+            operations.append({"op": "replace", "path": "/base/version/entity_revision", "value": revision, "before": revision - 1})
         else:
             evidence_targets += [(record["node_id"], anchor["block_id"]) for anchor in record["label_evidence"]]
         document = {"base": base, "knowledge": {"attrs": attrs, "assertions": assertions_all, "relations": relations, "logic_refs": logic_refs},

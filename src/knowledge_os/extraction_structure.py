@@ -32,13 +32,21 @@ def _keys(blocks):
 def block_diff(old, new):
     old = sorted(old, key=lambda b: b["order"])
     new = sorted(new, key=lambda b: b["order"])
-    pool = defaultdict(deque)
-    for block, key in zip(old, _keys(old)):
-        pool[key].append(block["id"])
-    matched, pending = set(), []
-    for block, key in zip(new, _keys(new)):
+    # Reserve identical stable IDs first. Otherwise an unchanged duplicate
+    # can mask the edit/removal of the actual block cited as evidence.
+    keys = {b["id"]: key for b, key in zip(old, _keys(old))}
+    incoming = list(zip(new, _keys(new)))
+    matched = {b["id"]: b["id"] for b, key in incoming if keys.get(b["id"]) == key}
+    pool, pending = defaultdict(deque), []
+    for identifier, key in keys.items():
+        if identifier not in matched:
+            pool[key].append(identifier)
+    reserved = set(matched)
+    for block, key in incoming:
+        if block["id"] in reserved:
+            continue
         if pool[key]:
-            matched.add(pool[key].popleft())
+            matched[pool[key].popleft()] = block["id"]
         else:
             pending.append(block)
 
@@ -66,7 +74,7 @@ def block_diff(old, new):
             used.add(previous)
             changed.append((previous, block["id"]))
     return {"added": added, "removed": [i for i in by_id if i not in used], "changed": changed,
-            "unchanged_count": len(matched)}
+            "unchanged_count": len(matched), "aligned": matched}
 
 
 def _covers(label, value, axis):

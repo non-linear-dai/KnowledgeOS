@@ -10,6 +10,9 @@ const kindLabels: Record<string, string> = {
 };
 const typeLabels: Record<string, string> = { create: "新增", update: "修改", deprecate: "弃用", delete: "删除", replace: "修改", add: "添加", remove: "移除", move: "移动", copy: "复制", test: "校验" };
 const fieldLabels: Record<string, string> = {
+  base: "基本信息", schema: "契约", ckm: "知识格式", node: "实例", key: "编号", classification: "分类", tags: "标签",
+  entity_revision: "实例版本", state: "状态", legal_name: "法定名称", assertions: "事实", relations: "关系", logic_refs: "逻辑引用",
+  external: "外部数据", assertions_ref: "外部事实", epistemic: "核对情况", finding: "研究发现", rated_power: "额定功率",
   id: "标识", kind: "类型", label: "名称", description: "说明", lifecycle: "生命周期", source_path: "文件", sourcePath: "文件",
   bindings: "属性绑定", endpoints: "关系端点", aliases: "别名", version: "版本",
   config: "配置", status: "状态", value_type: "取值类型", allowed: "可选值", minimum: "最小值", maximum: "最大值",
@@ -202,6 +205,28 @@ export function proposalSections(change: { operations: Record<string, unknown>[]
   if (ops.length) return ops.map((raw, index) => {
     const item = record(raw), beforeKnown = Object.hasOwn(item, "before") || Object.hasOwn(item, "old_value");
     const previous = Object.hasOwn(item, "before") ? item.before : item.old_value;
+    const statusLabel = (v:unknown) => ({draft:"草稿",active:"已启用",proposed:"待确认",confirmed:"已确认",rejected:"已驳回",superseded:"已被新事实替代"} as Record<string,string>)[String(v)] ?? displayValue(v);
+    if (item.path === "" && item.op === "add" && record(item.value).knowledge) {
+      const entity = record(item.value), base = record(entity.base), identity = record(base.node), knowledge = record(entity.knowledge);
+      const info: Record<string, unknown> = {label:identity.label, key:identity.key, state:statusLabel(record(base.lifecycle).state)};
+      if (Array.isArray(identity.aliases) && identity.aliases.length) info.aliases = identity.aliases;
+      info.attrs = knowledge.attrs;
+      for (const name of ["assertions","relations"]) {
+        const entries = knowledge[name];
+        if (Array.isArray(entries) && entries.length) info[name] = entries.map(entry => {
+          const item = record(entry), value = record(item.value);
+          return fieldLabel(String(item.predicate)) + "　" + displayValue(value.literal ?? item.target ?? item.value)
+            + (value.unit ? " "+value.unit : "") + (item.epistemic ? "　"+statusLabel(record(item.epistemic).status) : "");
+        });
+      }
+      return {id:"new:"+index,label:String(identity.label ?? "新实例"),kind:"知识实例",type:"新增",created:true,beforeKnown:true,
+        rows:valueRows(undefined,info,{created:true})};
+    }
+    if (item.path === "/base/lifecycle/state" || /^\/knowledge\/assertions\/\d+\/epistemic\/status$/.test(String(item.path))) {
+      const label = item.path === "/base/lifecycle/state" ? "实例状态" : item.value==="superseded" ? "原事实状态" : "事实状态";
+      return {id:"status:"+index,label,kind:"知识维护",type:"修改",created:false,beforeKnown,
+        rows:[{field:label,before:beforeKnown ? statusLabel(previous) : "未记录",after:statusLabel(item.value),changed:true}]};
+    }
     const label = typeof item.path === "string" ? item.path.split("/").filter(Boolean).map(part => fieldLabel(part.replace(/~1/g, "/").replace(/~0/g, "~"))).join(" · ") : `变更内容 ${index + 1}`;
     const rows = valueRows(previous, item.op === "remove" ? undefined : item.value, { beforeKnown });
     if (item.op === "remove") rows[0] = { field: "内容", before: beforeKnown ? displayValue(previous) : "未记录原内容", after: "已移除", changed: true };

@@ -21,7 +21,7 @@ const kindTones = { concept: "blue", relation: "teal", predicate: "violet", mode
 const sourceLabels = instanceSourceLabels;
 const assertionLabels: Record<string, string> = { confirmed: "已确认", proposed: "待确认", rejected: "已驳回", superseded: "已替代", retracted: "已撤回", disputed: "有争议" };
 
-const gapLabels: Record<string, string> = { no_current_assertions: "暂无当前有效的已确认事实", draft_node: "此实例仍为草稿" };
+const gapLabels: Record<string, string> = { no_current_assertions: "暂无当前有效的已确认事实", draft_node: "此实例仍为草稿", evidence_review_required: "来源有变化，使用前请复核" };
 
 type Visit = InstanceSelection & { tab?: string; scroll?: number };
 
@@ -79,6 +79,7 @@ function InstanceInspector({ id, labels, onNavigate, revision, tab, setTab, scro
             <div className="relation-grid">{edges.slice(0, 4).map(relation)}</div>
           </section>}
           <section className="detail-section"><h3>来源与索引</h3><dl className="property-list"><div><dt>实例标识</dt><dd><code>{id}</code></dd></div><div><dt>来源类别</dt><dd>{sourceLabels[detail.card.source_class] ?? detail.card.source_class}</dd></div><div><dt>实体卡更新</dt><dd>{displayDate(detail.card.card_updated_at)}</dd></div><div><dt>当前有效事实</dt><dd>{currentIds.size} 条</dd></div></dl></section>
+          {detail.card.evidence_alerts?.map(a=><section role="status" key={a.id} className="detail-section"><h3>原文已变化，使用前请复核</h3><p>{a.warning}</p><Link className="logic-link" href="/changesets?view=maintenance">查看最新证据 →</Link></section>)}
           {!!detail.card.knowledge_gaps.length && <section className="detail-section"><h3>数据提示</h3>{detail.card.knowledge_gaps.map((gap) => <p className="detail-empty-copy" key={gap}>{gapLabels[gap] ?? gap}</p>)}</section>}
         </>}
         {tab === "facts" && <><p className="detail-empty-copy mb-4">包含当前与历史事实。展开来源可查看原始引用。</p>

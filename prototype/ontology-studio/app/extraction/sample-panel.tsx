@@ -9,6 +9,7 @@ import { useExtractorStatus } from "../assistant/extractor-status";
 import { FileSearch, ArrowRight, Loader2, Bot } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { tierNames, sampleBody, sampleFile, sampleLocation, object, type ExtractionAssets, type JsonRecord, type SampleResult } from "./extraction-api";
+import { ImportPanel } from "./import-panel";
 import "./sample-panel.css";
 
 const status: Record<string, string> = {
@@ -32,6 +33,7 @@ export function SamplePanel({ assets, onDraft }: { assets: ExtractionAssets; onD
   const { session } = useWorkspaceSession();
   const [modelRun, setModelRun] = useState(false);
   const [result, setResult] = useState<SampleResult>();
+  const [uploaded,setUploaded] = useState(false);
   const [file, setFile] = useState<File>();
   const [concept, setConcept] = useState("");
   const [error, setError] = useState("");
@@ -73,7 +75,7 @@ export function SamplePanel({ assets, onDraft }: { assets: ExtractionAssets; onD
     controller.current?.abort(); setImageUrl(""); setFile(undefined); setResult(undefined); setError(""); setBusy(false); setFocus([]);
   }
   return <div className="change-detail-content sample-panel">
-    <div className="change-title"><h2>样本验证</h2><p>从真实文件识别实例、核对字段归属并生成方案。只使用已发布的定义。样本发送到当前 KnowledgeOS 服务，预演不登记来源、不入库。</p></div>
+    <div className="change-title"><h2>样本验证</h2><p>从真实文件识别实例、核对字段归属并生成方案。只使用已发布的定义。样本发送到当前 KnowledgeOS 服务，预演不登记来源、不入库。核对后可展开「正式入库」单独提交。</p></div>
     <section className="change-section">
       <div className="sample-tools">
         <label>抽取范围<select disabled={busy} value={concept} onChange={e => { setConcept(e.target.value); if (file) void run(file, e.target.value); }}>
@@ -81,10 +83,10 @@ export function SamplePanel({ assets, onDraft }: { assets: ExtractionAssets; onD
           {assets.concepts.filter(c => !c.excluded).map(c => <option key={c.id} value={c.id}>{c.terms.pref.zh || c.label}</option>)}
         </select></label>
         <input hidden ref={picker} type="file" accept=".csv,.tsv,.xlsx,.docx,.pptx,.pdf,.png,.jpg,.jpeg,.srt,.vtt,.txt,.md"
-          onChange={e => { const picked = e.target.files?.[0]; e.target.value = ""; if (picked) void run(picked); }} />
+          onChange={e => { const picked = e.target.files?.[0]; e.target.value = ""; if (picked) { setUploaded(true); void run(picked); } }} />
         <Button disabled={busy} onClick={() => picker.current?.click()}><FileSearch />选择文件并验证</Button>
-        <Button variant="outline" disabled={busy} onClick={() => { setConcept("equipment"); void run(new File(["一号测试台（设备编号 EQ-710）额定功率为7.5kW。"], "设备记录示例.txt"), "equipment"); }}>试用自由文本示例</Button>
-        <Button variant="outline" disabled={busy} onClick={() => { setConcept(""); void run(new File([demo], "设备台账示例.csv"), ""); }}>试用设备台账示例</Button>
+        <Button variant="outline" disabled={busy} onClick={() => { setUploaded(false); setConcept("equipment"); void run(new File(["一号测试台（设备编号 EQ-710）额定功率为7.5kW。"], "设备记录示例.txt"), "equipment"); }}>试用自由文本示例</Button>
+        <Button variant="outline" disabled={busy} onClick={() => { setUploaded(false); setConcept(""); void run(new File([demo], "设备台账示例.csv"), ""); }}>试用设备台账示例</Button>
       </div>
       <p className="change-section-note">支持 XLSX、CSV、TSV、DOCX、PPTX、PDF、TXT、Markdown 和 SRT / VTT 字幕。图片与扫描件需服务端启用 macOS 文字识别。单文件上限 5 MiB。</p>
       <label className="change-section-note"><input type="checkbox" checked={reuse} disabled={busy} onChange={event => setReuse(event.target.checked)} /> 允许本账号在 5 分钟内复用服务端内存中的解析结果。清除样本只清空当前页面。</label>
@@ -121,6 +123,8 @@ export function SamplePanel({ assets, onDraft }: { assets: ExtractionAssets; onD
           <span>{actions[g.code] || (/^[a-z]+$/.test(g.code) ? g.message : "需要进一步核对原文")} · {g.count} 项</span><span>看原文 <ArrowRight size={14} /></span>
         </button>)}
       </section>
+      {file && !busy && uploaded && session.permissions.includes("extract") &&
+        <ImportPanel key={result.source.document.content_hash} file={file} result={result} />}
       <section className="sample-grid">
         <div><h3>实例与取值</h3>
           {result.submission.instances.slice(page * 15, page * 15 + 15).map((item, index) => {
