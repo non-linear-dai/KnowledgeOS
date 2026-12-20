@@ -6,7 +6,9 @@ For Studio development, put the URL in `prototype/ontology-studio/.env.local`. F
 
 The backend entry point is the installed `knowledgeos` command, implemented in `src/knowledge_os/`. Python 3.10 or newer is required. Install dependencies with `python -m pip install -e '.[test]'`, then run `knowledgeos doctor`, `knowledgeos rebuild`, and `knowledgeos serve --bind 127.0.0.1 --port 8787`. The repository-local `bin/knowledgeos` file also works on Unix.
 
-The Python backend implements the `/health` and `/v1/*` routes, including Agent capability discovery, skill retrieval, request preparation, response grounding, tool invocation, extraction, governance, and deterministic calculation. CLI commands use the same service classes.
+For a separate personal workspace, see the [4.6 installation and recovery guide](knowledgeos-4.6.md). The personal launcher uses `personal-serve` on loopback port 8887 and accepts local accounts and issued credentials.
+
+The Python backend implements the `/health`, `/v1/*` and `/v2/extraction/*` routes, including Agent capability discovery, skill retrieval, request preparation, response grounding, tool invocation, extraction, governance, and deterministic calculation. CLI commands use the same service classes.
 
 `knowledge/` and `control/` remain Git-authored truth. The query index is disposable. Durable ChangeSets, connector records, model runs, snapshots, and the audit outbox live in `runtime/knowledge.state.db`; the hash-chained audit trail lives in `runtime/knowledge.ledger.db`. The Python backend reads existing Ruby-era ledger hashes and migrates legacy index state into the durable database. Back up state and ledger together while writers are stopped before migration. Rebuild replays connector records.
 

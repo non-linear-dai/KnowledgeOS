@@ -63,6 +63,10 @@ test('package paths are classified consistently and excluded from ordinary batch
   assert.deepEqual(api.batchReviewRecords([ordinary,template,operation,decision,knowledge]).map(change=>change.id),['ontology-1','knowledge-1']);
 });
 test('source application is available only for supported packages and complete supported control paths', () => {
+  const creation = {target_source:'knowledge/entities/acme.md',patch:[{op:'add',path:'',value:{}}]};
+  assert.equal(api.supportsSourceApplication(creation),true);
+  assert.equal(api.supportsSourceApplication({...creation,target_source:'knowledge/entities/../outside.md'}),false);
+  assert.equal(api.supportsSourceApplication({...creation,patch:[{op:'remove'}]}),false);
   assert.equal(api.supportsSourceApplication(template),true); assert.equal(api.supportsSourceApplication(ordinary),true);
   assert.equal(api.supportsSourceApplication({...ordinary,target_source:'control/ontology/core.yaml, knowledge/entities/acme.md'}),false);
   assert.equal(api.supportsSourceApplication({...ordinary,target_source:'control/policies/authority.yaml'}),false);
@@ -76,4 +80,15 @@ test('overview has its own route while retaining the same editor surface as the 
   assert.equal(new Set(workspaces.map(item=>item.href)).size,8); assert.equal(workspaceForPath('/agents'),'agents'); assert.equal(workspaceForPath('/inbox'),'changesets'); assert.equal(workspaceForPath('/extraction'),'extraction');
   assert.equal(workspaceForPath('/rules'),'rules');
   assert.notEqual(workspaceSurface('changesets'),workspaceSurface('templates'));
+});
+
+test('instance changes show business fields and transitions',()=>{
+  const {proposalSections}=load('../app/changesets/change-diff.ts');
+  const sections=proposalSections({operations:[],patch:[{op:'add',path:'',value:{
+    base:{node:{label:'Orchid',key:'OR'},lifecycle:{state:'draft'}},knowledge:{attrs:{legal_name:'Orchid Tools'}}}}]});
+  assert.equal(sections[0].created,true);
+  assert.ok(sections[0].rows.some(r=>r.after==='Orchid Tools' && r.field.includes('法定名称')));
+  const updated=proposalSections({operations:[],patch:[{op:'replace',path:'/base/lifecycle/state',before:'draft',value:'active'}]});
+  assert.equal(updated[0].rows[0].before,'草稿');
+  assert.equal(updated[0].rows[0].after,'已启用');
 });

@@ -89,6 +89,7 @@ PERMISSIONS = {
     "/v1/extraction/propose": "propose",
     "/v1/calculate": "agent", "/v1/calculate/entity": "agent", "/v1/fx/convert": "agent",
     "/v1/models/preview": "propose", "/v1/business/preview": "propose", "/v1/business/impact": "propose",
+    "/v1/maintenance": "review", "/v1/maintenance/decide": "review", "/v2/extraction/import": "propose",
     "/v1/templates/propose": "template_edit", "/v1/review": "review",
     "/v1/logic/run": "agent",
     "/v1/authoring/tasks": "read", "/v1/authoring/feedback": "read",
@@ -101,7 +102,7 @@ PERMISSIONS = {
     "/v2/extraction/queue": "read", "/v2/extraction/source": "read",
     "/v2/extraction/assets": "read", "/v2/extraction/feedback": "read", "/v2/extraction/assets/preview": "propose", "/v2/extraction/assets/propose": "propose",
 }
-POST_ONLY = {"/v1/agent/request", "/v1/agent/respond", "/v1/agent/invoke", "/v1/extraction/request",
+POST_ONLY = {"/v1/maintenance/decide", "/v2/extraction/import", "/v1/agent/request", "/v1/agent/respond", "/v1/agent/invoke", "/v1/extraction/request",
              "/v1/ontology/request", "/v1/ontology/preview", "/v1/ontology/propose", "/v1/semantics/validate", "/v1/semantics/impact", "/v1/semantics/vocabulary/propose",
              "/v1/changesets/review-batch/preview", "/v1/changesets/review-batch",
              "/v1/extraction/candidates", "/v1/extraction/propose", "/v1/changesets/review", "/v1/changesets/apply", "/v1/changesets/publish", "/v1/query",
@@ -115,7 +116,7 @@ POST_ONLY = {"/v1/agent/request", "/v1/agent/respond", "/v1/agent/invoke", "/v1/
 PUBLIC = {"/v1/auth/status", "/v1/auth/login", "/v1/auth/setup"}
 AUTHORING = {"/v1/authoring/context", "/v1/authoring/check"}
 AUTHORING_PERMISSIONS = {"propose", "template_edit"}
-LARGE_BODY = {"/v2/extraction/samples": 8 * 1_048_576, "/v2/extraction/repair": 8 * 1_048_576,
+LARGE_BODY = {"/v2/extraction/import": 8 * 1_048_576, "/v2/extraction/samples": 8 * 1_048_576, "/v2/extraction/repair": 8 * 1_048_576,
               "/v2/extraction/sources": 16 * 1_048_576, "/v2/extraction/precheck": 8 * 1_048_576,
               "/v2/extraction/submissions": 8 * 1_048_576}
 
@@ -193,13 +194,21 @@ class KnowledgeHandler(BaseHTTPRequestHandler):
                     permissions = permissions_of(principal)
                     if not permissions.intersection({"template_edit", "template_review", "template_publish"}):
                         raise AuthorizationError("decision table preview requires expert template permission")
-            if path == "/v2/extraction/samples":
+            if path in ("/v2/extraction/samples", "/v2/extraction/import"):
+                if path.endswith("/import"):
+                    self.server.auth.authorize(principal, "extract")
+                    if "source" in body or principal.get("kind") == "agent" or principal["id"].startswith("agent:"):
+                        raise ValidationError("此入口仅供人员上传本地文件，请使用专属 Agent 通道")
                 # Never hold the shared DB lock while waiting for a file reader / OCR.
                 from .extraction_samples import read_sample
                 parsed = read_sample(body, self.server.sample_cache, principal["id"])
                 with service.db.lock:
                     service.refresh_registry()
-                    result = service.extraction_v2_sample(body, parsed=parsed)
+                    if path.endswith("/import"):
+                        from .personal_import import import_file
+                        result = {"data": import_file(service, body, parsed, principal["id"])}
+                    else:
+                        result = service.extraction_v2_sample(body, parsed=parsed)
             else:
                 with service.db.lock:
                     service.refresh_registry()
@@ -345,6 +354,12 @@ class KnowledgeHandler(BaseHTTPRequestHandler):
             return {"data": s.participants.change_password(principal["id"], body.get("current"), body.get("new"))}
         if path == "/v1/events":
             return s.events(p.get("after", 0), p.get("limit", 100))
+        if path == "/v1/maintenance":
+            from .maintenance import tasks
+            return envelope(tasks(s))
+        if path == "/v1/maintenance/decide":
+            from .maintenance import decide
+            return decide(s, body, principal["id"], "propose" in permissions_of(principal))
         if path == "/v1/inbox":
             return s.inbox(principal["id"])
         if path == "/v1/participants":

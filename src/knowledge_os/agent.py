@@ -132,6 +132,7 @@ class AgentService:
                    "instructions": ["Return one JSON object matching output_schema.",
                                     "Every claim must cite evidence refs present in this request or a validated tool result.",
                                     "Separate missing information into knowledge_gaps.",
+                                    "Flag evidence_alerts for human review. Do not rely on affected facts as current.",
                                     "Use calculate for arithmetic, unit-sensitive values, schedules and policy decisions.",
                                     "Recommendations are not executed. Durable changes require a separate ChangeSet operation."],
                    "output_schema": self._schema()}
@@ -142,7 +143,9 @@ class AgentService:
     def _node_evidence(self, evidence, identifier):
         row = self.service.db.first("SELECT id,type,label,attrs_json,lifecycle,source_class,source_path,source_hash FROM node WHERE id=?", (identifier,))
         if row:
-            evidence.append({"ref": "node:" + identifier, "kind": "node", "subject": identifier, "type": row["type"],
+            from .maintenance import alerts, attribute_evidence
+            evidence.append({"ref": "node:" + identifier, "evidence_alerts": alerts(self.service, identifier),
+                             "attribute_evidence": attribute_evidence(self.service, identifier), "kind": "node", "subject": identifier, "type": row["type"],
                              "label": row["label"], "attrs": json.loads(row["attrs_json"]), "lifecycle": row["lifecycle"],
                              "source_class": row["source_class"], "source_refs": [row["source_path"]] if row["source_path"] else [],
                              "source_hash": row["source_hash"]})

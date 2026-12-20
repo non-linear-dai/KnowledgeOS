@@ -57,6 +57,8 @@ export function reviewAccess(change: ChangeRecord, session: UserSession | null) 
   };
 }
 export function supportsSourceApplication(change: ChangeRecord) {
+  if (Array.isArray(change.patch)) return /^knowledge\/entities\/(?:[^/.,\\]+\/)*[^/\\,]+\.md$/.test(change.target_source)
+    && change.patch.length > 0 && change.patch.every(item => ["add","replace"].includes(item.op));
   if (change.patch.op === "logic_asset") return true;
   if (change.patch.op === "extraction_asset") return /^control\/extraction\/v2\/(profile|cards\/[a-z][a-z0-9_]*|recipes\/[a-z][a-z0-9_]*)\.yaml$/.test(change.target_source.trim());
   if (isTemplateChange(change)) return change.patch.op === "template_package";

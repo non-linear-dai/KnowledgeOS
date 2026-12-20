@@ -226,8 +226,8 @@ export type SampleResult = {
   parse_cache: "disabled" | "hit" | "stored" | "oversize";
   execution_plan: { deterministic: number; model_blocks: number; tasks: { tier: string; block_ids: string[] }[];
     deferred: { tier: string; block_ids: string[]; reason: "budget" | "unavailable" }[] };
-  source: { blocks: SampleBlock[] };
-  submission: { instances: { local_id: string; concept: string; label: { raw: string; evidence: SampleAnchor[] };
+  source: { document: {content_hash:string}; blocks: SampleBlock[] };
+  submission: { contract: {registry_fingerprint:string}; instances: { local_id: string; concept: string; label: { raw: string; evidence: SampleAnchor[] };
     identity?: { key?: { raw: string; evidence: SampleAnchor[] } };
     fields: { predicate: string; value: { raw: string }; evidence: SampleAnchor[] }[] }[] };
   report: { instances: { local_id: string; outcome: string; fields?: { field_index: number; outcome: string;

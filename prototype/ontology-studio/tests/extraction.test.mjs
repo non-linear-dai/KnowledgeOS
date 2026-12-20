@@ -76,7 +76,11 @@ test('studio proxy exposes only the extraction authoring routes', async () => {
     for (const path of ['/v2/extraction/sources', '/v2/extraction/submissions', '/v2/extraction/contract']) assert.equal((await call('POST', path)).status, 404, path);
     assert.equal((await call('POST', '/v2/extraction/samples')).status, 200);
     assert.equal((await call('POST', '/v2/extraction/repair')).status, 404);
-    assert.equal(calls.length, 4);
+    assert.equal((await call('GET', '/v1/maintenance')).status, 200);
+    assert.equal((await call('POST', '/v1/maintenance/decide')).status, 200);
+    assert.equal((await call('POST', '/v2/extraction/import')).status, 200);
+    assert.equal((await call('GET', '/v2/extraction/import')).status, 404);
+    assert.equal(calls.length, 7);
   } finally { globalThis.fetch = original; }
 });
 

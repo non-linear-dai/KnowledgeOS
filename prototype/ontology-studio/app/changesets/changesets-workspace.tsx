@@ -26,6 +26,8 @@ import { ProposalChanges, ReadableContent } from "./proposal-changes";
 import { updatePolicy } from "../agents/agents-api";
 import { previewLogic, object, type LogicDocument, type LogicKind, type TestReport } from "../rules/logic-api";
 
+import { Maintenance } from "./maintenance";
+
 const noop = () => {};
 
 function LogicProposal({ change }: { change: ChangeRecord }) {
@@ -91,7 +93,7 @@ function DecisionBar({ change, blocked, onAction, note, setNote }: NoteDraft & {
         <p id={`review-help-${change.id}`} className="change-decision-help">{!access.canApprove ? "可要求修改或驳回，批准需由其他审核人完成。" : note.trim() ? "批准后还需应用更改并验证发布。" : "填写审核意见后，即可选择处理方式。"}</p>
         <Button variant="outline" disabled={blocked || !note.trim()} onClick={() => void onAction(() => reviewChangeSet(change.id, "rejected", note.trim()), "已驳回提案", true)}><X />驳回</Button>
         <Button variant="outline" disabled={blocked || !note.trim()} onClick={() => void onAction(() => reviewChangeSet(change.id, "changes_requested", note.trim()), "已要求修改", true)}>要求修改</Button>
-        <Button disabled={blocked || !access.canApprove || !note.trim()} onClick={() => void onAction(() => reviewChangeSet(change.id, "approved", note.trim()), "审核已批准", true)}><Check />批准更改</Button>
+        <Button disabled={blocked || !access.canApprove || !note.trim()} onClick={() => void onAction(() => reviewChangeSet(change.id, "approved", note.trim()), "审核已批准", !(Array.isArray(change.patch) && session.permissions.includes("publish")))}><Check />批准更改</Button>
       </div>
     </footer>;
   }
@@ -102,7 +104,7 @@ function DecisionBar({ change, blocked, onAction, note, setNote }: NoteDraft & {
     <div className="change-decision-row">
       <Input aria-label="待发布版本" value={sourceRevision} onChange={event => setSourceRevision(event.target.value)} disabled={blocked} placeholder="应用更改后自动填写；也可填写已应用的 Git 版本" />
       {supportsSourceApplication(change) && <Button variant="outline" disabled={blocked || Boolean(change.source_revision)} onClick={() => void onAction(async () => { const revision = await applyChangeSet(change.id); setSourceRevision(revision); }, "更改已应用，等待验证发布")}>应用更改</Button>}
-      <Button disabled={blocked || !sourceRevision.trim()} onClick={() => void onAction(() => publishChangeSet(change.id, sourceRevision.trim()), "真源已验证并发布", true)}><FileCheck2 />验证发布</Button>
+      <Button disabled={blocked || !sourceRevision.trim()} onClick={() => void onAction(() => publishChangeSet(change.id, sourceRevision.trim()), "真源已验证并发布", !Array.isArray(change.patch))}><FileCheck2 />验证发布</Button>
     </div>
   </footer>;
 }
@@ -128,6 +130,10 @@ function ChangeDetail({ change, blocked, onAction, navigation, ...draft }: NoteD
       <ProposalChanges change={change} />
       {(isTemplateChange(change) && change.patch.template || changeCategory(change) === "业务逻辑") && <details className="change-supporting"><summary>辅助验证与案例</summary>{isTemplateChange(change) && change.patch.template && <TemplateProposal template={change.patch.template} />}{changeCategory(change) === "业务逻辑" && <LogicProposal change={change} />}</details>}
       {assistanceOf(change) && <details className="change-supporting"><summary>助手起草说明</summary><AssistanceSection assistance={assistanceOf(change)!} /></details>}
+      {change.status==="published" && Array.isArray(change.patch) && <div className="flex flex-wrap gap-4 text-sm">
+        <Link className="underline" href="/instances">查看知识实例 →</Link>
+        <Link className="underline" href="/changesets?view=maintenance">继续确认事实和启用实例 →</Link>
+      </div>}
       <details ref={history} className="change-supporting"><summary>来源与审核记录</summary><dl className="property-list"><div><dt>提案编号</dt><dd>{change.id}</dd></div><div><dt>来源文件</dt><dd>{change.target_source.split(",").map(path => <span className="change-source-path" key={path}>{path.trim()}</span>)}</dd></div>{change.reviewed_by && <div><dt>审核人</dt><dd>{change.reviewed_by} · {displayDate(change.reviewed_at)}</dd></div>}{change.review_note && <div><dt>审核意见</dt><dd>{change.review_note}</dd></div>}{change.source_revision && <div><dt>应用版本</dt><dd>{change.source_revision}</dd></div>}{change.published_by && <div><dt>发布人</dt><dd>{change.published_by} · {displayDate(change.published_at)}</dd></div>}</dl></details>
     </div>
     <DecisionBar {...draft} key={change.id} change={change} blocked={blocked} onAction={onAction} />
@@ -190,7 +196,7 @@ export default function ChangesetsWorkspace({ active }: { active: boolean }) {
     setLoading(true); setError("");
     void loadChangeRecords(controller.signal).then(next => { if (!controller.signal.aborted) { setRecords(next); setLoaded(true); } }).catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "无法加载审核队列"); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [active, session, revision]);
+  }, [active, session, revision, targetId]);
   const counts = viewCounts(records, session.principal);
   const queue = queueFor(view, records, session.principal);
   const filtered = !!(query.trim() || category || status);
@@ -238,10 +244,13 @@ export default function ChangesetsWorkspace({ active }: { active: boolean }) {
       onPick={id => recent ? chooseView("all", id) : setSelectedId(id)} />;
   }
   const othersNote = session.policy?.mode === "organization" ? "你或你名下 Agent 提交的高风险变更，需另一位成员批准；你可以驳回或要求修改。" : "你本人提交的高风险变更，需另一位成员批准，或在「审核设置」中开启个人模式自审。";
+  if (active && params.get("view")==="maintenance" && session.permissions.includes("review"))
+    return <Maintenance propose={session.permissions.includes("propose")} />;
   return <div className="changesets-workspace" ref={root}>
       {error && <div role="alert" className="instance-error"><p>{error}</p><Button variant="outline" size="sm" disabled={busy || loading} onClick={() => setRevision(value => value + 1)}>重试</Button></div>}
       <div className="changesets-layout" data-detail-open={Boolean(selected)}><aside className="changeset-directory" aria-label="审核队列"><div className="change-list-filters">
         <div className="directory-heading"><NavigationToggle /><h1>审核</h1><div className="flex items-center gap-1"><Button variant="ghost" size="icon-sm" aria-label="刷新审核队列" title="刷新审核队列" disabled={loading || busy} onClick={() => setRevision(value => value + 1)}><RefreshCw className={loading ? "animate-spin" : ""} /></Button><ReviewSettings /></div></div>
+        {session.permissions.includes("review") && <Button asChild variant="outline" size="sm"><Link href="/changesets?view=maintenance">知识维护 · 复核与补全 →</Link></Button>}
         <div className="review-views" role="tablist" aria-label="审核视图">
           {tabs.map((item, index) => <button key={item.id} role="tab" disabled={busy} tabIndex={view === item.id ? 0 : -1}
             aria-selected={view === item.id} onClick={() => chooseView(item.id)}

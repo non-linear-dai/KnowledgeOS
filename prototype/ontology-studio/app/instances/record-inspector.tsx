@@ -41,6 +41,7 @@ export function RecordInspector({ selection, onNavigate, revision, scroll }: { s
         </section>
         {!!detail.references.length && <section className="detail-section"><h3>关联主体</h3>{detail.references.map((ref) => <button className="instance-relation" key={ref.key} onClick={() => onNavigate({ key: ref.key, id: ref.id, kind: "concept" })}><strong>{ref.label}</strong><code>{ref.id}</code><ChevronRight className="relation-chevron" size={15} /></button>)}</section>}
         {summary.kind === "model" && <section className="detail-section"><h3>计算依据</h3><details className="record-json"><summary>输入来源引用</summary><pre>{JSON.stringify(data.input_refs, null, 2)}</pre></details><details className="record-json"><summary>计算过程</summary><pre>{JSON.stringify(data.trace, null, 2)}</pre></details><details className="record-json"><summary>执行时的模型快照</summary><pre>{JSON.stringify(data.model_snapshot, null, 2)}</pre></details></section>}
+        {Array.isArray(data.evidence_alerts) && data.evidence_alerts.length>0 && <p className="detail-section" role="status">来源有变化，请在「审核 → 知识维护」核实后再使用。</p>}
         <section className="detail-section"><h3>来源与证据</h3><Properties values={{ "来源类别": instanceSourceLabels[summary.source_class] ?? summary.source_class, "来源位置": summary.source_path }} />
           {detail.source_refs.map((ref, index) => <div className="record-source" key={`source-${index}`}><RecordValue value={ref} /></div>)}
           {detail.evidence_refs.map((ref, index) => <div className="record-source" key={`evidence-${index}`}><RecordValue value={ref} /></div>)}

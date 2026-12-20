@@ -10,6 +10,12 @@ Node + attrs + assertions + relations + logic_refs
 
 Cost analysis, industry research, project management, and future domains all use that contract. Domain packs only define how agents retrieve, reason, calculate, assemble context, and call tools.
 
+## Personal workspace · 4.6.0
+
+[Release notes and upgrade guide](docs/knowledgeos-4.6.md) · [Roadmap](ROADMAP.md) · [GitHub Release](https://github.com/non-linear-dai/KnowledgeOS/releases/tag/v4.6.0)
+
+On macOS open [启动KnowledgeOS个人版.command](启动KnowledgeOS个人版.command) or run `bash scripts/personal.sh`. Create a local owner at [Studio](http://127.0.0.1:5273). The isolated workspace starts empty and keeps paired backups with its authored files. See the [personal guide](docs/knowledgeos-4.6.md) for reviewed file imports, evidence changes, knowledge maintenance, offline evaluation and recovery.
+
 ## What is implemented
 
 - Canonical Markdown/YAML node envelope and external NDJSON assertions
@@ -94,11 +100,13 @@ knowledgeos rebuild
 
 All Studio workspaces share one sign-in screen. Use a local account or select “使用访问凭证” to enter a personal token. The Studio proxy forwards each user's own credential. The navigation and page guards use effective permissions from `/v1/session`, and the API checks each request. Tokens stay in page memory, so reloading ends the browser session.
 
-For an offline, checksummed backup, stop API/CLI writers and run `knowledgeos backup <new-backup-directory>`. Restore the matching Git-authored checkout into a separate workspace with an empty runtime, then run `knowledgeos restore <backup-directory>`, `knowledgeos rebuild`, and `knowledgeos verify-ledger`. Restore refuses to overwrite existing databases. On Windows, quote paths containing spaces.
+For a portable snapshot including authored files, stop all writers and use [backup-full and restore-full](docs/knowledgeos-4.6.md#自动备份和换机恢复). Keep a copy outside the workspace.
+
+For an offline, checksummed database-only backup, stop API/CLI writers and run `knowledgeos backup <new-backup-directory>`. Restore the matching Git-authored checkout into a separate workspace with an empty runtime, then run `knowledgeos restore <backup-directory>`, `knowledgeos rebuild`, and `knowledgeos verify-ledger`. Restore refuses to overwrite existing databases. On Windows, quote paths containing spaces.
 
 In PowerShell, set server credentials with `$env:KNOWLEDGEOS_AUTH_MODE = 'required'` and `$env:KNOWLEDGEOS_AUTH_TOKENS = '{"replace-with-a-long-random-token":{"principal":"local:admin","roles":["admin"]}}'` before running `knowledgeos serve`. The repository-local `bin/knowledgeos` file remains available on Unix; Windows uses the installed `knowledgeos` entry point.
 
-The current control/API contract is **4.5**, with backend, MCP adapter and Studio releases **4.5.0** (durable state schema 7). See [the 4.5 release notes and upgrade guide](docs/knowledgeos-4.5.md) for extraction protocol v2, the authoring assistant and multi-agent access; [the 4.0 delivery and rollback guide](docs/knowledgeos-4.0.md) covers the semantic application profile, assisted modeling and terminology. [docs/iteration-3.5.md](docs/iteration-3.5.md) remains the preceding accepted review baseline; CI validates the Python backend and TypeScript Studio separately.
+The current control/API contract is **4.6**, with backend, MCP adapter and Studio versions **4.6.0** (durable state schema 7). See [4.6](docs/knowledgeos-4.6.md) for personal use and migration, [4.5](docs/knowledgeos-4.5.md) for extraction protocol v2 and local multi-agent access, and [4.0](docs/knowledgeos-4.0.md) for semantic modeling. CI validates the Python backend and TypeScript Studio separately.
 
 ## Repository map
 
@@ -107,7 +115,9 @@ control/      Knowledge code: ontology, predicates, policies, models, domain pac
 knowledge/    Git-authored knowledge truth
 connectors/   Enterprise source mapping examples
 src/          Python compiler, index, ledger, services, API, connector and engine
-runtime/      Rebuildable query state plus durable local audit ledger
+runtime/      Disposable index and paired durable state and ledger databases
+.personal/    Local personal workspace, backups and logs (ignored by Git)
+ROADMAP.md    Shipped capabilities, field validation and proposed next steps
 pytests/      Python backend architecture and behavior tests
 prototype/ontology-studio/tests/  TypeScript Studio tests
 docs/         Architecture decisions and implementation mapping

@@ -6,7 +6,7 @@ export type InstanceSelection = Pick<InstanceSummary, "key" | "id" | "kind">;
 export type InstanceFilters = { query: string; domain: string; kind: InstanceKind | ""; type: string; lifecycle: string; source_class: string; sort: string; limit: number; offset: number };
 export type InstancePage = { items: InstanceSummary[]; total: number; overall_total: number; limit: number; offset: number; domain: string | null; domains: { id: string; label: string }[];
   facets: { kind: { value: InstanceKind; count: number }[]; type: { value: string; count: number; kind: InstanceKind; label: string }[]; lifecycle: { value: string; count: number }[]; source_class: { value: string; count: number }[] } };
-export type InstanceCard = { id: string; type: string; label: string; attrs: Record<string, unknown>; source_class: string; card_updated_at: string; knowledge_gaps: string[]; current_assertions: { id: string }[] };
+export type InstanceCard = { evidence_alerts?: {id:string;warning:string}[]; id: string; type: string; label: string; attrs: Record<string, unknown>; source_class: string; card_updated_at: string; knowledge_gaps: string[]; current_assertions: { id: string }[] };
 export type InstanceAssertion = { id: string; predicate: string; value: unknown; temperature: string;
   temporal: { observed_at?: string; valid_from?: string; valid_to?: string };
   epistemic: { status: string; assertion_kind: string; confidence?: number };

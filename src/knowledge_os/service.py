@@ -155,9 +155,9 @@ class Service:
     def resolve(self, query, scope=None):
         needle = str(query).strip()
         rows = self.db.execute("""SELECT id,type,natural_key,label,aliases_json,lifecycle,source_class FROM node
-          WHERE id=? OR natural_key=? OR lower(label)=lower(?) OR lower(label) LIKE lower(?)
+          WHERE id=? OR natural_key=? OR lower(label)=lower(?) OR instr(lower(label),lower(?)) OR EXISTS (SELECT 1 FROM json_each(aliases_json) WHERE instr(lower(value),lower(?)))
           ORDER BY CASE WHEN id=? THEN 0 WHEN natural_key=? THEN 1 WHEN lower(label)=lower(?) THEN 2 ELSE 3 END,label LIMIT 20""",
-          (needle, needle, needle, "%" + needle.replace("%", "\\%").replace("_", "\\_") + "%", needle, needle, needle))
+          (needle, needle, needle, needle, needle, needle, needle, needle))
         return envelope([{**{k: v for k, v in row.items() if k != "aliases_json"}, "aliases": json.loads(row["aliases_json"])}
                          for row in rows if not scope or row["type"] == scope])
 
@@ -169,6 +169,12 @@ class Service:
         data = json.loads(card["card_json"])
         data["current_assertions"] = [card_assertion(row) for row in self.db.execute(
             "SELECT * FROM assertion WHERE node_id=? AND temperature='hot' AND status='confirmed' ORDER BY predicate,id", (identifier,))]
+        from .maintenance import alerts, attribute_evidence
+        data["evidence_alerts"] = alerts(self, identifier)
+        if data["evidence_alerts"]:
+            data["knowledge_gaps"].append("evidence_review_required")
+        if refs := attribute_evidence(self, identifier):
+            data["attribute_evidence"] = refs
         data["card_updated_at"] = card["updated_at"]
         if include_history:
             data["history"] = self.history(identifier)["data"]
@@ -307,12 +313,28 @@ class Service:
                 except Exception:
                     rows = []
         if not rows:
-            sql = "SELECT id,type,label,lifecycle,source_class FROM node WHERE (lower(label) LIKE lower(?) OR lower(narrative) LIKE lower(?))"
-            binds = ["%" + term.lower() + "%"] * 2
+            sql = "SELECT id,type,label,lifecycle,source_class FROM node WHERE (instr(lower(label),lower(?)) OR instr(lower(narrative),lower(?)))"
+            binds = [term, term]
             if typ:
                 sql += " AND type=?"
                 binds.append(typ)
             rows = self.db.execute(sql + " ORDER BY label LIMIT 50", binds)
+        exact = set()
+        if term:
+            # unicode61 groups adjacent Han characters. Include literal substring
+            # matches in the same policy-filtered projection before rank fusion.
+            body = "f.body" if self.db.fts_enabled else "n.narrative"
+            join = "JOIN node_fts f ON n.id=f.node_id" if self.db.fts_enabled else ""
+            literal = self.db.execute(f"""SELECT n.id,n.type,n.label,n.lifecycle,n.source_class,
+                CASE WHEN lower(n.id)=lower(?) THEN 0 WHEN lower(n.natural_key)=lower(?) THEN 1
+                WHEN lower(n.label)=lower(?) THEN 2
+                WHEN EXISTS(SELECT 1 FROM json_each(n.aliases_json) WHERE lower(value)=lower(?)) THEN 3
+                ELSE 4 END AS identity_rank FROM node n {join}
+                WHERE (? IS NULL OR n.type=?) AND (identity_rank<4 OR instr(lower(n.label),lower(?))
+                OR instr(lower({body}),lower(?))) ORDER BY identity_rank,n.label,n.id LIMIT 50""",
+                (term, term, term, term, typ, typ, term, term))
+            exact = {r["id"] for r in literal}
+            rows = (literal + [r for r in rows if r["id"] not in exact])[:50]
         semantic = [] if mode == "keyword" or not term else SemanticIndex(self.db).search(term, typ)
         if mode == "vector":
             result = semantic
@@ -323,10 +345,17 @@ class Service:
             for index, row in enumerate(semantic):
                 current = combined.get(row["id"], {})
                 combined[row["id"]] = {**current, **row, "score": current.get("score", 0.0) + 0.45 / (index + 1)}
+            for key in exact:
+                combined[key]["score"] += 1 + (4 - combined[key]["identity_rank"])
             result = sorted(combined.values(), key=lambda row: -row["score"])[:50]
         plans = {"keyword": ["fts_or_label"], "vector": ["deterministic_embedding"],
                  "structured_first": ["structured_identity", "fts", "deterministic_embedding"],
                  "temporal_graph_first": ["temporal_filter", "graph_context", "fts", "deterministic_embedding"]}
+        from .maintenance import alerts
+        if self.db.first("SELECT 1 FROM review_item WHERE status='open' AND kind='extraction_fact_at_risk' LIMIT 1"):
+            for item in result:
+                if warnings := alerts(self, item["id"]):
+                    item["evidence_alerts"] = warnings
         return envelope(result, source={"mode": mode, "fts": self.db.fts_enabled, "vector": bool(semantic),
                                         "vector_model": MODEL_ID, "plan": plans.get(mode, ["fts", "deterministic_embedding", "rank_fusion"])})
 
@@ -560,7 +589,8 @@ class Service:
             patch = item["patch"]
             return {**{key: value for key, value in item.items() if key not in ("patch", "operations", "expected_json")},
                     "patch": {"op": patch.get("op")} if isinstance(patch, dict) else {}, "operation_count": len(item["operations"])}
-        return envelope({"items": [summary(item) for item in items],
+        from .maintenance import count_tasks
+        return envelope({"items": [summary(item) for item in items], "maintenance_count": count_tasks(self),
                          "counts": {"total": len(items), "can_approve": sum(1 for item in items if item["governance"]["allowed"]),
                                     "from_my_agents_or_me": len(mine)},
                          "policy": self.participants.policy()})
@@ -720,6 +750,12 @@ class Service:
             raise ValidationError("changeset must be approved before publication")
         if not source_revision:
             raise ValidationError("source_revision is required")
+        meta = json.loads(row["proposal_metadata_json"] or "{}")
+        if meta.get("maintenance_id") and meta.get("action") != "reject":
+            from .maintenance import alerts
+            node = self.db.first("SELECT id FROM node WHERE source_path=?", (row["target_source"],))
+            if not node or alerts(self, node["id"]):
+                raise ConflictError("实例或来源已变化，请重新核对后再发布")
         actual = plan.revision(row["target_source"])
         accepted = {actual}
         if not plan.is_git_source(row["target_source"]):
@@ -771,6 +807,8 @@ class Service:
                   (binding["source_id"], binding["entity_type"], binding["mention"], context_json,
                    binding["target_id"], binding["source_hash"], binding["locator"], json_text(binding["evidence"]),
                    id, row["reviewed_by"] or publisher, utcnow()))
+                from .maintenance import complete_drafts
+                complete_drafts(self, binding, publisher, id)
                 self.audit.stage(event_type="source_entity_bound", actor=publisher, target_id=binding["target_id"],
                                  source_ref=binding["source_id"], after_hash=binding["source_hash"],
                                  reason="published extraction identity binding",
@@ -806,7 +844,15 @@ class Service:
         if isinstance(patch, dict) and patch.get("op") in ("template_package", "logic_asset"):
             apply = plan.apply_approved_template
         elif row["target_source"].startswith("knowledge/entities/"):
-            apply = plan.apply_approved_instance
+            from functools import partial
+            meta = json.loads(row["proposal_metadata_json"] or "{}")
+            maintenance = bool(meta.get("maintenance_id"))
+            if maintenance and meta.get("action") != "reject":
+                from .maintenance import alerts
+                node = self.db.first("SELECT id FROM node WHERE source_path=?", (row["target_source"],))
+                if not node or alerts(self, node["id"]):
+                    raise ConflictError("实例或来源已变化，请重新核对")
+            apply = partial(plan.apply_approved_instance, maintenance=maintenance)
         else:
             apply = plan.apply_approved_control
         revision = apply(row["target_source"], patch, json.loads(row["operations_json"]), json.loads(row["expected_json"]))
