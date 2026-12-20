@@ -1,5 +1,9 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./boards.css";
+import "./directory.css";
+import "./theme.css";
+import "./login.css";
 import { KnowledgeWorkspace } from "./workspace-shell";
 
 export const metadata: Metadata = {
@@ -17,7 +21,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="zh-CN">
+    <html lang="zh-CN" suppressHydrationWarning>
       <body className="antialiased"><KnowledgeWorkspace>{children}</KnowledgeWorkspace></body>
     </html>
   );

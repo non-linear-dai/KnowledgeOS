@@ -18,7 +18,10 @@ from .participants import ROLE_PERMISSIONS, permissions_for
 
 
 def permissions_of(principal):
-    return set(principal.get("permissions") or permissions_for(principal["roles"]))
+    # A role change can leave a scoped credential with no remaining grants.
+    if "permissions" in principal:
+        return set(principal["permissions"])
+    return set(permissions_for(principal["roles"]))
 
 
 class AccessControl:
@@ -92,6 +95,7 @@ PERMISSIONS = {
     "/v1/events": "read", "/v1/inbox": "review", "/v1/auth/logout": "read", "/v1/auth/password": "read",
     "/v1/participants": "manage", "/v1/participants/agents": "manage", "/v1/participants/update": "manage",
     "/v1/participants/credentials": "manage", "/v1/participants/credentials/revoke": "manage", "/v1/participants/policy": "read",
+    "/v2/extraction/samples": "propose", "/v2/extraction/repair": "extract", "/v2/extraction/reuse": "extract",
     "/v2/extraction/contract": "read", "/v2/extraction/sources": "extract",
     "/v2/extraction/precheck": "extract", "/v2/extraction/submissions": "propose",
     "/v2/extraction/queue": "read", "/v2/extraction/source": "read",
@@ -104,14 +108,15 @@ POST_ONLY = {"/v1/agent/request", "/v1/agent/respond", "/v1/agent/invoke", "/v1/
              "/v1/calculate", "/v1/calculate/entity", "/v1/fx/convert", "/v1/models/preview", "/v1/business/preview", "/v1/business/impact", "/v1/business/evaluate", "/v1/propose",
              "/v1/templates/preview", "/v1/templates/calculate", "/v1/templates/propose",
              "/v1/logic/preview", "/v1/logic/propose", "/v1/logic/run", "/v1/logic/replay",
-             "/v2/extraction/contract", "/v2/extraction/sources", "/v2/extraction/precheck", "/v2/extraction/submissions",
+             "/v2/extraction/samples", "/v2/extraction/repair", "/v2/extraction/reuse", "/v2/extraction/contract", "/v2/extraction/sources", "/v2/extraction/precheck", "/v2/extraction/submissions",
              "/v2/extraction/assets/preview", "/v2/extraction/assets/propose",
              "/v1/authoring/context", "/v1/authoring/check", "/v1/auth/login", "/v1/auth/setup", "/v1/auth/logout", "/v1/auth/password",
              "/v1/participants/agents", "/v1/participants/update", "/v1/participants/credentials", "/v1/participants/credentials/revoke"}
 PUBLIC = {"/v1/auth/status", "/v1/auth/login", "/v1/auth/setup"}
 AUTHORING = {"/v1/authoring/context", "/v1/authoring/check"}
 AUTHORING_PERMISSIONS = {"propose", "template_edit"}
-LARGE_BODY = {"/v2/extraction/sources": 16 * 1_048_576, "/v2/extraction/precheck": 8 * 1_048_576,
+LARGE_BODY = {"/v2/extraction/samples": 8 * 1_048_576, "/v2/extraction/repair": 8 * 1_048_576,
+              "/v2/extraction/sources": 16 * 1_048_576, "/v2/extraction/precheck": 8 * 1_048_576,
               "/v2/extraction/submissions": 8 * 1_048_576}
 
 
@@ -119,8 +124,14 @@ class KnowledgeServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, address, service: Service, auth: AccessControl):
+        from .extraction_runtime import ParseCache
+        self.sample_cache = ParseCache()
         self.service, self.auth = service, auth
         super().__init__(address, KnowledgeHandler)
+
+    def service_actions(self):
+        super().service_actions()
+        self.sample_cache.expire()
 
 
 class KnowledgeHandler(BaseHTTPRequestHandler):
@@ -182,10 +193,18 @@ class KnowledgeHandler(BaseHTTPRequestHandler):
                     permissions = permissions_of(principal)
                     if not permissions.intersection({"template_edit", "template_review", "template_publish"}):
                         raise AuthorizationError("decision table preview requires expert template permission")
-            with service.db.lock:
-                service.refresh_registry()
-                self._authorize_governed_mutation(path, body, principal)
-                result = self._dispatch(path, params, body, principal)
+            if path == "/v2/extraction/samples":
+                # Never hold the shared DB lock while waiting for a file reader / OCR.
+                from .extraction_samples import read_sample
+                parsed = read_sample(body, self.server.sample_cache, principal["id"])
+                with service.db.lock:
+                    service.refresh_registry()
+                    result = service.extraction_v2_sample(body, parsed=parsed)
+            else:
+                with service.db.lock:
+                    service.refresh_registry()
+                    self._authorize_governed_mutation(path, body, principal)
+                    result = self._dispatch(path, params, body, principal)
             status = 201 if path in ("/v1/propose", "/v1/templates/propose", "/v1/extraction/propose", "/v2/extraction/assets/propose") or (
                 path == "/v2/extraction/submissions" and result.get("data", {}).get("changesets")) else 200
             self._send(status, result, principal)
@@ -459,6 +478,10 @@ class KnowledgeHandler(BaseHTTPRequestHandler):
             if body["operation"] == "propose":
                 arguments = {**arguments, "actor": principal["id"]}
             return s.agent_invoke(domain=body["domain"], operation=body["operation"], arguments=arguments)
+        if path == "/v2/extraction/reuse":
+            return s.extraction_v2_reuse(body, principal["id"])
+        if path == "/v2/extraction/repair":
+            return s.extraction_v2_repair(body)
         if path == "/v2/extraction/contract":
             return s.extraction_v2_contract(body)
         if path == "/v2/extraction/sources":
@@ -473,7 +496,7 @@ class KnowledgeHandler(BaseHTTPRequestHandler):
             return s.extraction_v2_feedback(p.get("concept"), p.get("since"), p.get("until"))
         if path == "/v2/extraction/assets/preview":
             return s.extraction_v2_asset_preview(kind=body["kind"], document=body["document"], samples=body.get("samples"),
-                                                 sample_text=body.get("sample_text"))
+                                                 sample_text=body.get("sample_text"), replay=body.get("replay") is True)
         if path == "/v2/extraction/assets/propose":
             return s.extraction_v2_asset_propose(kind=body["kind"], document=body["document"], reason=body["reason"], actor=principal["id"],
                                                  base_revision=body.get("base_revision"), idempotency_key=body.get("idempotency_key"),

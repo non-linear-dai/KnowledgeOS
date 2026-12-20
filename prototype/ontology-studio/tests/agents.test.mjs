@@ -55,10 +55,37 @@ test('Studio exposes sign-in, agent and inbox routes; tokens never persist', () 
   assert.match(read('../app/api/mcp-info/route.ts'), /KNOWLEDGEOS_MCP_BASE_URL/);
   const nav = load('../app/workspace-navigation.ts');
   assert.equal(nav.workspaceForPath('/agents'), 'agents'); assert.equal(nav.workspaceForPath('/inbox'), 'changesets');
-  for (const file of ['../app/account-dialog.tsx', '../app/agents/agents-workspace.tsx', '../app/knowledgeos-api.ts']) {
+  for (const file of ['../app/product-login.tsx', '../app/workspace-session.tsx', '../app/account-dialog.tsx', '../app/agents/agents-workspace.tsx', '../app/knowledgeos-api.ts']) {
     assert.doesNotMatch(read(file), /localStorage|sessionStorage|document\.cookie/, file);
   }
   const workspace = read('../app/agents/agents-workspace.tsx');
   assert.match(workspace, /只显示这一次/);
-  assert.match(read('../app/account-dialog.tsx'), /创建账号并登录/);
+  assert.match(read('../app/product-login.tsx'), /创建账号并登录/);
+});
+
+test('Studio only returns MCP host settings to an authenticated manager', async () => {
+  const route = load('../app/api/mcp-info/route.ts', { 'cloudflare:workers': { env: {
+    KNOWLEDGEOS_API_BASE_URL: 'https://api.test', KNOWLEDGEOS_MCP_BASE_URL: 'https://mcp.test',
+  } } });
+  const original = globalThis.fetch;
+  const call = token => route.GET(new Request('https://studio.test/api/mcp-info', {
+    headers: token ? { Authorization: 'Bearer ' + token } : {},
+  }));
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), headers: init.headers });
+    if (url.pathname === '/v1/session') {
+      const manager = init.headers.Authorization === 'Bearer manager';
+      return Response.json({ roles: ['admin'], permissions: manager ? ['read', 'manage'] : ['read'] });
+    }
+    return Response.json(info);
+  };
+  try {
+    assert.equal((await call()).status, 401);
+    assert.equal((await call('restricted')).status, 403);
+    assert.equal(calls.length, 1);
+    assert.equal((await call('manager')).status, 200);
+    assert.equal(calls.at(-1).url, 'https://mcp.test/info');
+    assert.equal(calls.at(-1).headers, undefined);
+  } finally { globalThis.fetch = original; }
 });

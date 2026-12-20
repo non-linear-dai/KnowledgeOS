@@ -32,6 +32,14 @@ class GatewayConfig:
     json_mode: bool = True
     send_document_samples: bool = True
     requests_per_minute: int = 20
+    extractor_token: str = field(default="", repr=False)
+    mcp_url: str = "http://127.0.0.1:8791"
+    light_model: str = ""
+    extraction_calls: int = 8
+
+    @property
+    def extraction_ready(self):
+        return bool(self.configured and self.provider != "demo" and self.extractor_token and self.send_document_samples)
 
     @property
     def configured(self):
@@ -55,10 +63,11 @@ class GatewayConfig:
             timeout = int(env.get("KNOWLEDGEOS_ASSISTANT_TIMEOUT") or 120)
             max_tokens = int(env.get("KNOWLEDGEOS_ASSISTANT_MAX_TOKENS") or 8000)
             max_repairs = int(env.get("KNOWLEDGEOS_ASSISTANT_MAX_REPAIRS") or 2)
+            calls = int(env.get("KNOWLEDGEOS_EXTRACTOR_MAX_CALLS") or 8)
             rpm = int(env.get("KNOWLEDGEOS_ASSISTANT_REQUESTS_PER_MINUTE") or 20)
         except ValueError as exc:
             raise ConfigurationError("assistant numeric settings must be integers") from exc
-        if not 5 <= timeout <= 600 or not 256 <= max_tokens <= 64000 or not 0 <= max_repairs <= 4 or not 1 <= rpm <= 600:
+        if not 5 <= timeout <= 600 or not 256 <= max_tokens <= 64000 or not 0 <= max_repairs <= 4 or not 1 <= rpm <= 600 or not 1 <= calls <= 30:
             raise ConfigurationError("assistant numeric settings are out of range")
         return cls(kernel_url=kernel, provider=provider,
                    model=(env.get("KNOWLEDGEOS_ASSISTANT_MODEL") or DEFAULT_MODELS.get(provider or "", "")).strip(),
@@ -67,4 +76,7 @@ class GatewayConfig:
                    timeout=timeout, max_tokens=max_tokens, max_repairs=max_repairs,
                    json_mode=_flag(env.get("KNOWLEDGEOS_ASSISTANT_JSON_MODE"), True),
                    send_document_samples=_flag(env.get("KNOWLEDGEOS_ASSISTANT_SEND_DOCUMENT_SAMPLES"), True),
-                   requests_per_minute=rpm)
+                   requests_per_minute=rpm,
+                   extractor_token=(env.get("KNOWLEDGEOS_EXTRACTOR_TOKEN") or "").strip(),
+                   mcp_url=(env.get("KNOWLEDGEOS_MCP_BASE_URL") or "http://127.0.0.1:8791").strip().rstrip("/"),
+                   light_model=(env.get("KNOWLEDGEOS_EXTRACTOR_LIGHT_MODEL") or "").strip(), extraction_calls=calls)

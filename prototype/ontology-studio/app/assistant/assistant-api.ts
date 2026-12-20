@@ -1,4 +1,4 @@
-import { ApiError, request, sessionAuthorization } from "../knowledgeos-api";
+import { ApiError, request, sessionFetch } from "../knowledgeos-api";
 
 export type AuthoringTask = "logic.draft" | "ontology.model" | "extraction.card" | "template.interview";
 export type IssueSeverity = "error" | "warning" | "info";
@@ -19,7 +19,7 @@ export type Suggestion<O = Record<string, unknown>> = {
   context: { request_id: string; registry_fingerprint: string; instructions_hash: string };
   ontology_request?: Record<string, unknown>;
 };
-export type AssistantStatus = { configured: boolean; provider: string | null; model: string | null; demo: boolean; tasks: string[]; send_document_samples: boolean };
+export type AssistantStatus = { extraction?: { configured: boolean; agent_configured: boolean; light_model: string; max_calls: number }; configured: boolean; provider: string | null; model: string | null; demo: boolean; tasks: string[]; send_document_samples: boolean };
 export type TaskFeedback = {
   task: AuthoringTask; label: string; submitted: number; statuses: Record<string, number>; modified: number;
   items_total: number; items_accepted: number; approval_rate: number | null; modification_rate: number | null; item_acceptance_rate: number | null; models: Record<string, number>;
@@ -50,9 +50,9 @@ const codeMessages: Record<string, string> = {
 };
 
 async function assistantRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${ASSISTANT_ROOT}${path}`, {
+  const response = await sessionFetch(`${ASSISTANT_ROOT}${path}`, {
     ...init, cache: "no-store", signal: init?.signal ?? AbortSignal.timeout(300_000),
-    headers: { Accept: "application/json", ...sessionAuthorization(), ...(init?.body ? { "Content-Type": "application/json" } : {}), ...init?.headers },
+    headers: { Accept: "application/json", ...(init?.body ? { "Content-Type": "application/json" } : {}), ...init?.headers },
   });
   const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
   if (!response.ok) {
@@ -64,6 +64,9 @@ async function assistantRequest<T>(path: string, init?: RequestInit): Promise<T>
 
 export async function loadAssistantStatus(signal?: AbortSignal) {
   return (await assistantRequest<{ data: AssistantStatus }>("/v1/assistant/status", { signal })).data;
+}
+export async function extractSample<T>(body: string, signal: AbortSignal) {
+  return (await assistantRequest<{ data: T }>("/v1/assistant/extract", { method: "POST", body, signal })).data;
 }
 export async function requestSuggestion<O>(task: AuthoringTask, input: Record<string, unknown>, signal?: AbortSignal) {
   return (await assistantRequest<{ data: Suggestion<O> }>("/v1/assistant/suggest", { method: "POST", body: JSON.stringify({ task, input }), signal })).data;

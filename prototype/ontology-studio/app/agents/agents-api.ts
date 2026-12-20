@@ -1,4 +1,4 @@
-import { ApiError, request, type ApprovalPolicy } from "../knowledgeos-api";
+import { ApiError, request, sessionFetch, type ApprovalPolicy } from "../knowledgeos-api";
 import type { McpInfo } from "./host-config";
 
 export type Credential = {
@@ -42,7 +42,7 @@ export async function updatePolicy(changes: Partial<ApprovalPolicy>) {
   return (await request<{ data: ApprovalPolicy }>("/v1/participants/policy", { method: "POST", body: JSON.stringify({ changes }) })).data;
 }
 export async function loadMcpInfo(signal?: AbortSignal): Promise<McpInfo> {
-  const response = await fetch("/api/mcp-info", { cache: "no-store", signal });
+  const response = await sessionFetch("/api/mcp-info", { cache: "no-store", signal });
   const payload = await response.json().catch(() => ({})) as { data?: McpInfo; error?: string; code?: string };
   if (!response.ok || !payload.data) throw new ApiError(payload.error ?? "无法读取 MCP 服务信息", response.status, payload.code);
   return payload.data;

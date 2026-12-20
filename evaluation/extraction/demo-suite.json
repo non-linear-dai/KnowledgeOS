@@ -1,0 +1,61 @@
+{
+  "format": "knowledgeos.extraction-evaluation.v1",
+  "id": "supplier-review-demo",
+  "description": "人工标注的合成供应商评审样例，仅验证评分流程，不能代表真实 Agent 或企业材料的质量。",
+  "cases": [{
+    "id": "supplier-review",
+    "source_document": "supplier-review.source.json",
+    "contract_request": {
+      "protocol_version": "knowledgeos.extraction.v2",
+      "message_type": "contract_request",
+      "scope": {"domains": ["cost", "industry"]},
+      "include": ["concepts", "relations", "recipes", "lexicon", "rule_slots"]
+    },
+    "expected": {
+      "instances": [
+        {
+          "id": "acme", "concept": "organization", "node_id": "org:acme",
+          "evidence": [{"block_id": "b4", "start": 0, "end": 4, "quote": "Acme", "role": "subject"}],
+          "fields": [
+            {
+              "predicate": "legal_name",
+              "normalized": {"type": "string", "literal": "Acme Industrial Systems Ltd."},
+              "evidence": [{"block_id": "b4", "start": 5, "end": 33, "quote": "Acme Industrial Systems Ltd.", "role": "value"}]
+            },
+            {
+              "predicate": "finding",
+              "normalized": {"type": "text", "literal": "2026年三季度已在华东新增两条伺服模块装配线"},
+              "temporal": {"observed_at": "2026-10-15T00:00:00+08:00", "valid_from": null, "valid_to": null},
+              "evidence": [{"block_id": "b4", "start": 37, "end": 60, "quote": "2026年三季度已在华东新增两条伺服模块装配线", "role": "value"}]
+            }
+          ]
+        },
+        {
+          "id": "servo-module", "concept": "product", "node_id": "product:servo-module",
+          "evidence": [{"block_id": "b5", "start": 0, "end": 15, "quote": "Servo Module X1", "role": "subject"}],
+          "fields": [
+            {
+              "predicate": "summary",
+              "normalized": {"type": "text", "literal": "定位为中端伺服模块，用于标准装配单元"},
+              "evidence": [{"block_id": "b5", "start": 46, "end": 64, "quote": "定位为中端伺服模块，用于标准装配单元", "role": "value"}]
+            },
+            {
+              "predicate": "lead_time_days",
+              "normalized": {"type": "quantity", "literal": "30", "unit": "calendar_days", "qualifiers": {"approximation": "approximate"}},
+              "temporal": {"observed_at": "2026-10-15T00:00:00+08:00", "valid_from": null, "valid_to": null},
+              "evidence": [
+                {"block_id": "t1.r1c0", "start": 0, "end": 4, "quote": "标准交期", "role": "label"},
+                {"block_id": "t1.r1c1", "start": 0, "end": 4, "quote": "约30天", "role": "value"}
+              ]
+            }
+          ]
+        }
+      ],
+      "rule_signals": [{
+        "subject_concept": "equipment", "predicate": "rated_power",
+        "extracted": {"value": "5", "unit": "kW", "operator": "gte", "scope": "用于 X1 出厂检验的测试台"},
+        "evidence": [{"block_id": "b7", "start": 0, "end": 25, "quote": "用于 X1 出厂检验的测试台额定功率不得低于5kW", "role": "threshold"}]
+      }]
+    }
+  }]
+}

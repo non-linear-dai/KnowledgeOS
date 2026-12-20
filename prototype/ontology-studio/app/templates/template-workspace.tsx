@@ -1,22 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { ArrowRight, Check, CheckCheck, CircleAlert, ClipboardPaste, Copy, FilePlus2, FlaskConical,
-  BookOpen, Focus, GitBranch, GripVertical, Layers3, LibraryBig, Loader2, PanelLeftClose, PanelLeftOpen, PanelRightClose, Scan, Plus,
-  Redo2, RefreshCw, Save, Search, Settings2, ShieldCheck, SlidersHorizontal, Trash2, Undo2, Workflow, X, Table2, Calculator, Diamond, ChevronDown, ChevronLeft, ChevronRight, ListTree, MoreHorizontal } from "lucide-react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from "react";
+import { ArrowRight, CheckCheck, CircleAlert, ClipboardPaste, Copy, FilePlus2, FlaskConical,
+  BookOpen, Focus, GitBranch, GripVertical, Layers3, LibraryBig, Loader2, PanelLeftClose, PanelRightClose, Scan, Plus,
+  Redo2, RefreshCw, Save, Search, Settings2, SlidersHorizontal, Trash2, Undo2, Workflow, X, Table2, Calculator, Diamond, ChevronDown, ChevronLeft, ChevronRight, ListTree, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { NavigationToggle } from "../workspace-navigation-context";
 import { WorkspaceTitleBar, useAssistantShortcut } from "../workspace-title-bar";
 import { PanelTabs } from "../assistant/assistant-panel";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { useWorkspaceSession } from "../workspace-session";
-import { SignInPrompt } from "../sign-in-prompt";
+import { CardJump, NeighborLinks } from "../board-navigation";
 import { ToolHint } from "../tool-hint";
 import { initialWorkspaceLayout, visibleWorkspacePanels, workspaceLayoutReducer } from "../workspace-layout";
 import { BatchProperties } from "./batch-properties";
@@ -28,7 +28,7 @@ import { TemplateSubmitDialog } from "./template-submit-dialog";
 import { TemplateInterview } from "./template-interview";
 import type { Assistance } from "../assistant/assistant-api";
 import { RouteCanvas, type RouteFlow, type RoutePositions } from "./route-canvas";
-import { connectRoute, duplicateRouteAfter, duplicateRouteItems, insertRoutePlan, parseRoutePlan, patchRouteSteps, routeOutline, selectedRouteSteps, insertRouteSequence, moveRouteStep, nextRouteKey, removeRouteItems, routeScope } from "./route-editing";
+import { connectRoute, duplicateRouteAfter, duplicateRouteItems, insertRoutePlan, parseRoutePlan, patchRouteSteps, routeOutline, routeTrace, selectedRouteSteps, insertRouteSequence, moveRouteStep, nextRouteKey, removeRouteItems, routeScope } from "./route-editing";
 import { loadTemplate, loadTemplateCatalog, loadTemplateChangeSets, previewTemplate, submitTemplate, calculateTemplate,
   type ExpertTemplate, type OperationSummary, type Preview, type RouteGroup, type RouteStep,
   type SampleCase, type TemplateChangeSet, type TemplateSummary, type DecisionTable, type TimeModel, type CostScenario, type RouteCost } from "./template-api";
@@ -95,10 +95,10 @@ export default function ExpertTemplateWorkspace({ active }: { active: boolean })
   const [restoredPositions, setRestoredPositions] = useState<RoutePositions | null>(null);
   const [historyCounts, setHistoryCounts] = useState({ past: 0, future: 0 });
 
-  const canEdit = Boolean(session?.permissions.includes("template_edit"));
+  const canEdit = Boolean(session.permissions.includes("template_edit"));
   useAssistantShortcut(active && canEdit, toggleInterview);
-  const canReview = Boolean(session?.permissions.includes("template_review"));
-  const canPublish = Boolean(session?.permissions.includes("template_publish"));
+  const canReview = Boolean(session.permissions.includes("template_review"));
+  const canPublish = Boolean(session.permissions.includes("template_publish"));
   const editable = canEdit && !readOnly;
   const selected = selectedIds.at(-1) ?? "";
   const selectedGroup = template.groups.find((item) => item.id === selected);
@@ -115,6 +115,7 @@ export default function ExpertTemplateWorkspace({ active }: { active: boolean })
   const resourceChoices=useMemo(()=>{const refs=new Map<string,string>();const refsUsed=new Set(template.steps.map(s=>s.operation_ref));for(const step of template.steps){const binding=step.decision_binding;if(binding?.purpose!=='operation')continue;const table=decisionChoices.find(t=>`decision:${t.id}:${t.version}`===binding.ref);for(const output of [...(table?.rules.map(r=>r.then)??[]),...(table?.default_output?[table.default_output]:[])]){const ref=output[binding.output];if(typeof ref==='string')refsUsed.add(ref);}}for(const op of opChoices){if(!refsUsed.has(op.id))continue;for(const r of op.resources??[])if(r.ref&&r.unit)refs.set(r.ref,r.unit);}return [...refs].map(([ref,unit])=>({ref,unit}));},[opChoices,template.steps,decisionChoices]);
   const sequencePlan = useMemo(() => { try { return { plan: parseRoutePlan(sequenceText), error: "" }; } catch (cause) { return { plan: null, error: cause instanceof Error ? cause.message : String(cause) }; } }, [sequenceText]);
   const outline = useMemo(() => routeOutline(template), [template]);
+  const relations = useMemo(() => routeTrace(template, selectedIds), [template, selectedIds]);
   const outlineMatches = outline.filter(item => `${item.label} ${item.id}`.toLowerCase().includes(outlineSearch.toLowerCase()));
   const visibleOutline = outline.filter(item => outlineSearch ? outlineMatches.includes(item) || outlineMatches.some(match => match.parent === item.id) : !item.parent || !collapsedGroups.includes(item.parent));
   const batchSteps = selectedRouteSteps(template, selectedIds);
@@ -132,11 +133,15 @@ export default function ExpertTemplateWorkspace({ active }: { active: boolean })
     templateRef.current = next; setTemplate(next); setAssistance(null);
     history.current = { past: [], future: [] }; setHistoryCounts({ past: 0, future: 0 });
     setRestoredPositions(null); dragStart.current = null;
-    setLayoutRevision((value) => value + 1); setPreview(null); setCostResult(null); setDraftId(null); setSelectedEdges([]); setSelectedIds([]); setCollapsedGroups([]); setOutlineSearch(""); setScopeSearch(""); setOperationEditor(null); setLibraryMode("insert");
+    setLayoutRevision((value) => value + 1); setPreview(null); setCostResult(null); setDraftId(null); setSelectedEdges([]); setSelectedIds([]); setCollapsedGroups(next.steps.length > 12 ? next.groups.map(group => group.id) : []); setOutlineSearch(""); setScopeSearch(""); setOperationEditor(null); setLibraryMode("insert");
   }
   function snapshot(): HistoryEntry {
-    return { template: templateRef.current, positions: Object.fromEntries((flow?.getNodes() ?? []).map((node) =>
-      [node.id, { x: node.position.x, y: node.position.y, parent: node.parentId ?? null }])) };
+    const nodes = flow?.getNodes() ?? [];
+    return { template: templateRef.current, positions: {
+      space: nodes[0]?.data.layoutSpace,
+      points: Object.fromEntries(nodes.map(node =>
+        [node.id, { ...(node.data.boardPosition ?? node.position), parent: node.parentId ?? null }])),
+    } };
   }
   function commit(next: ExpertTemplate, key?: string) {
     if (!editable || JSON.stringify(next) === JSON.stringify(templateRef.current)) return;
@@ -168,17 +173,21 @@ export default function ExpertTemplateWorkspace({ active }: { active: boolean })
     if (history.current.past.length > 100) history.current.past.shift();
     setHistoryCounts({ past: history.current.past.length, future: 0 });
   }
+  function rememberLayout() {
+    if (!editable) return;
+    history.current.past.push(snapshot());
+    if (history.current.past.length > 100) history.current.past.shift();
+    history.current.future = []; history.current.key = undefined;
+    setHistoryCounts({ past: history.current.past.length, future: 0 });
+  }
   function arrange() {
-    if (editable) { history.current.past.push(snapshot()); history.current.future = []; history.current.key = undefined;
-      setHistoryCounts({ past: history.current.past.length, future: 0 }); }
+    rememberLayout();
     setRestoredPositions(null); setLayoutRevision((value) => value + 1);
-    setTimeout(() => void flow?.fitView({ padding: 0.2, maxZoom: 1, duration: 300 }), 150);
   }
   function applyInterview(next: ExpertTemplate, declared: Assistance) {
     if (!editable) return;
     commit(next); setAssistance(declared); setSelectedIds([]); setCaseId(next.cases[0]?.id ?? "basic");
     setRestoredPositions(null); setLayoutRevision((value) => value + 1);
-    setTimeout(() => void flow?.fitView({ padding: 0.2, maxZoom: 1, duration: 300 }), 150);
     toast.success("已应用访谈草稿；可撤销。请核对样例后提交审核");
   }
   function attempt(action: () => void) { try { action(); } catch (cause) { toast.error(cause instanceof Error ? cause.message : "操作失败"); } }
@@ -191,22 +200,22 @@ export default function ExpertTemplateWorkspace({ active }: { active: boolean })
     if (value === "properties") { dispatchLayout({ type: "toggle", side: "right" }); if (window.matchMedia("(max-width: 1099px)").matches) setPanel(null); return; }
     setPanel(panel === value && leftPanelVisible ? null : value);
   }
-  function chooseSelection(ids: string[], edges: string[]) {
+  function chooseSelection(ids: string[], edges: string[], inspect = true) {
     setSelectedIds(old => sameIds(old, ids) ? old : ids); setSelectedEdges(old => sameIds(old, edges) ? old : edges);
-    if (ids.length) dispatchLayout({ type: "select" });
+    if (ids.length) dispatchLayout(inspect ? { type: "select" } : { type: "canvas-focus" });
     if (ids.length && window.matchMedia("(max-width: 1099px)").matches) setPanel(null);
   }
   function openOutline() { setPanel("outline"); requestAnimationFrame(() => { outlineInput.current?.focus(); outlineInput.current?.select(); }); }
   function clearSelection() { setSelectedIds([]); setSelectedEdges([]); }
   function inspectCard(id: string) { chooseSelection([id], []); }
-  function focusCard(id: string) {
+  function focusCard(id: string, openDetails = true) {
     const parent = template.steps.find(step => step.id === id)?.parent;
     if (parent) setCollapsedGroups(old => old.filter(group => group !== parent));
-    inspectCard(id);
-    setTimeout(() => void flow?.fitView({ nodes: [{ id }], padding: 0.7, minZoom: 0.55, maxZoom: 1, duration: 250 }), 160);
+    if (openDetails) inspectCard(id);
+    else { setSelectedIds([id]); setSelectedEdges([]); }
   }
   function toggleGroup(id: string) {
-    if (!collapsedGroups.includes(id) && template.steps.some(step => step.parent === id && selectedIds.includes(step.id))) inspectCard(id);
+    if (collapsedGroups.includes(id) || template.steps.some(step => step.parent === id && selectedIds.includes(step.id))) focusCard(id, false);
     setCollapsedGroups(old => old.includes(id) ? old.filter(group => group !== id) : [...old, id]);
   }
   function duplicateAfter(id: string) {
@@ -234,7 +243,7 @@ export default function ExpertTemplateWorkspace({ active }: { active: boolean })
   }
   const startedFor = useRef("");
   useEffect(() => {
-    if (!active || !session) return;
+    if (!active) return;
     let cancelled = false;
     void Promise.all([loadTemplateCatalog(), loadTemplateChangeSets()]).then(([nextCatalog, nextChanges]) => {
       if (cancelled) return;
@@ -248,7 +257,7 @@ export default function ExpertTemplateWorkspace({ active }: { active: boolean })
     return () => { cancelled = true; };
   // Runs once per signed-in principal; the draft and panel helpers are stable for that purpose.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, session?.principal]);
+  }, [active, session.principal]);
 
   async function openTemplate(id: string) {
     setBusy(true); setError("");
@@ -258,10 +267,11 @@ export default function ExpertTemplateWorkspace({ active }: { active: boolean })
     finally { setBusy(false); }
   }
   const linkedTemplate = params.get("template") ?? "";
+  const followTemplate = useEffectEvent(openTemplate);
   useEffect(() => {
-    if (!active || !session || !linkedTemplate || followedTemplate.current === linkedTemplate) return;
-    followedTemplate.current = linkedTemplate; void openTemplate(linkedTemplate);
-  }, [active, session?.principal, linkedTemplate]);
+    if (!active || !linkedTemplate || followedTemplate.current === linkedTemplate) return;
+    followedTemplate.current = linkedTemplate; void followTemplate(linkedTemplate);
+  }, [active, session.principal, linkedTemplate]);
   function createNew() { const next = blankTemplate(catalog, changesets.flatMap((change) => change.patch?.template?.id ? [change.patch.template.id] : [])); resetHistory(next); setSourceTemplate(null); setReadOnly(false); setProposalView(false);
     setSelectedIds([]); setCaseId("basic"); setPanel(null); }
   function loadExample(){const result=workbenchExample([...catalog.templates.map(t=>t.key),...changesets.flatMap(c=>c.patch?.template?.id?[c.patch.template.id]:[])],catalog.operations.map(o=>o.id.split(':')[1]),catalog.decisions.map(t=>t.id));resetHistory(result.template);setCostScenario(result.scenario);setReadOnly(false);setProposalView(false);setSourceTemplate(null);setSelectedIds(['mill']);setCaseId('standard');setPanel(null);toast.info('已创建示例草稿；价格为虚构试算参数');}
@@ -380,9 +390,10 @@ export default function ExpertTemplateWorkspace({ active }: { active: boolean })
 
   return <main className="flex h-full min-h-0 flex-col overflow-hidden bg-background text-foreground"
     onKeyDown={(event) => {
+      if ((event.target as Element).closest("[role=dialog]")) return;
       const modifier = event.metaKey || event.ctrlKey;
       if (modifier && event.key.toLowerCase() === "k") { event.preventDefault(); openOutline(); return; }
-      if (event.altKey && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+      if (event.altKey && ["ArrowUp", "ArrowDown"].includes(event.key) && !(event.target as HTMLElement).closest("input,textarea,select,[contenteditable=true]")) {
         const index = navigationIndex + (event.key === "ArrowUp" ? -1 : 1);
         if (index >= 0 && index < outline.length) { event.preventDefault(); focusCard(outline[index].id); } return;
       }
@@ -399,13 +410,12 @@ export default function ExpertTemplateWorkspace({ active }: { active: boolean })
     }}
     onPaste={(event) => { if (!editable || (event.target as HTMLElement).closest("input,textarea")) return;
       const value = event.clipboardData.getData("text"); if (value.trim()) { event.preventDefault(); setSequenceText(value); setPanel("sequence"); } }}>
-    <a className="skip-link" href="#template-workspace">跳到工艺工作区</a>{!session && <h1 className="sr-only">专家流程模板工作台</h1>}
-    {!session && <div className="workspace-navigation-access"><NavigationToggle /></div>}
-    <Dialog open={active && helpOpen} onOpenChange={setHelpOpen}><DialogContent><DialogHeader><DialogTitle>工艺白板快捷键</DialogTitle><DialogDescription>在空白处按住鼠标左键拖动可平移整个白板；按住 Shift 拖动可框选。点击名称直接编辑，拖动连接点建立前置关系。</DialogDescription></DialogHeader><div className="grid grid-cols-[1fr_auto] gap-3 text-sm"><span>新增工序 / 工序组</span><kbd>N / G</kbd><span>定位工序</span><kbd>⌘ / Ctrl K</kbd><span>复制并串联</span><kbd>⌘ / Ctrl ⇧ D</kbd><span>撤销 / 重做</span><kbd>⌘ Z / ⌘ ⇧ Z</kbd><span>专注工作区</span><kbd>⇧ F</kbd><span>目录 / 属性</span><kbd>[ / ]</kbd></div></DialogContent></Dialog>
+    <a className="skip-link" href="#template-workspace">跳到工艺工作区</a>
+    <Dialog open={active && helpOpen} onOpenChange={setHelpOpen}><DialogContent><DialogHeader><DialogTitle>工艺白板快捷键</DialogTitle><DialogDescription>在空白处按住鼠标左键拖动可平移整个白板；按住 Shift 拖动可框选。点击名称直接编辑，拖动连接点建立前置关系。</DialogDescription></DialogHeader><div className="grid grid-cols-[1fr_auto] gap-3 text-sm"><span>新增工序 / 工序组</span><kbd>N / G</kbd><span>对齐所选卡片</span><kbd>⇧ A</kbd><span>定位工序</span><kbd>⌘ / Ctrl K</kbd><span>复制并串联</span><kbd>⌘ / Ctrl ⇧ D</kbd><span>撤销 / 重做</span><kbd>⌘ Z / ⌘ ⇧ Z</kbd><span>专注工作区</span><kbd>⇧ F</kbd><span>目录 / 属性</span><kbd>[ / ]</kbd></div></DialogContent></Dialog>
     <TemplateSubmitDialog open={active && submitOpen} onOpenChange={setSubmitOpen} template={template} editable={editable} busy={busy} error={error} reason={reason} onReasonChange={setReason} semanticChanges={semanticChanges}
       onExpectedChange={(id, expected) => update(copy => { const sample = copy.cases.find(item => item.id === id); if (sample) sample.expected_operations = expected; })}
       onEditCase={id => { setCaseId(id); setSubmitOpen(false); setPanel("cases"); }} onSubmit={submit} />
-    {!session ? <SignInPrompt icon={<Workflow size={25} strokeWidth={1.4} />} title="专家模板">登录后用工艺白板编排标准路线。模板编写、独立审核和发布按角色授权。</SignInPrompt> : <><WorkspaceTitleBar title="工艺模板" context={<button className="workspace-titlebar-crumb" aria-label="模板名称与设置" title="模板名称与设置" onClick={() => setPanel("settings")}><strong>{template.label}</strong><small>v{template.version} · {readOnly ? "已发布" : "草稿"}</small></button>}
+    <WorkspaceTitleBar title="工艺模板" context={<button className="workspace-titlebar-crumb" aria-label="模板名称与设置" title="模板名称与设置" onClick={() => setPanel("settings")}><strong>{template.label}</strong><small>v{template.version} · {readOnly ? "已发布" : "草稿"}</small></button>}
       assistant={canEdit ? { open: interviewOpen, onToggle: toggleInterview, label: "工艺访谈助手" } : undefined}>
       {canEdit && <Button size="sm" disabled={busy || !editable || Boolean(draftId)} onClick={() => { setError(""); setSubmitOpen(true); }}><Save />提交模板变更</Button>}
     </WorkspaceTitleBar>
@@ -429,7 +439,7 @@ export default function ExpertTemplateWorkspace({ active }: { active: boolean })
           <DropdownMenuSeparator /><DropdownMenuItem disabled={busy} onSelect={() => void refresh().catch(cause => setError(String(cause)))}><RefreshCw />刷新目录</DropdownMenuItem>{readOnly && !proposalView && canEdit && <DropdownMenuItem onSelect={cloneVersion}><Copy />创建新版本</DropdownMenuItem>}
         </DropdownMenuContent></DropdownMenu>
       </div>
-      {panel && panel !== "properties" && <aside hidden={!leftPanelVisible} aria-label={panelNames[panel]} className={`template-side-panel canvas-context-panel flex ${panel==='decisions'?'w-[620px]':'w-[320px]'} flex-col`}>
+      {panel && panel !== "properties" && <aside hidden={!leftPanelVisible} aria-label={panelNames[panel]} className={`template-side-panel canvas-context-panel flex ${panel==='decisions'?'w-[620px]':'w-[280px]'} flex-col`}>
         <div className="flex h-14 shrink-0 items-center justify-between border-b border-slate-100 px-4"><h2 className="text-sm font-semibold">{panelNames[panel]}</h2><button aria-label="收起侧栏" title="收起 · Esc" className="grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-secondary" onClick={() => setPanel(null)}><PanelLeftClose className="size-4" /></button></div>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
           {panel === "templates" && <>
@@ -445,7 +455,7 @@ export default function ExpertTemplateWorkspace({ active }: { active: boolean })
             <p className="text-xs text-muted-foreground">这些信息适用于整条路线。</p>
             {([ ["id", "稳定标识"], ["version", "版本"], ["family", "制造类别"], ["output_basis", "产出基准"] ] as const).map(([key, label]) => <label key={key} className="block text-sm text-muted-foreground">{label}<Input className="mt-1.5" disabled={!editable} value={template[key]} onChange={(event) => update((copy) => { copy[key] = event.target.value; }, `template:${key}`)} /></label>)}
             <label className="block text-sm text-muted-foreground">说明<Textarea className="mt-1.5" disabled={!editable} value={template.summary} onChange={(event) => update((copy) => { copy.summary = event.target.value; }, "template-summary")} /></label>
-            <div className="rounded-xl bg-muted p-3 text-xs text-muted-foreground">{session.principal}<div className="mt-2 flex gap-1">{[canEdit && "编写", canReview && "审核", canPublish && "发布"].filter(Boolean).map((label) => <span key={String(label)} className="rounded bg-white px-2 py-1">{label}</span>)}</div></div>
+            <div className="rounded-xl bg-muted p-3 text-xs text-muted-foreground">{session.principal}<div className="mt-2 flex gap-1">{[canEdit && "编写", canReview && "审核", canPublish && "发布"].filter(Boolean).map((label) => <span key={String(label)} className="rounded bg-card px-2 py-1">{label}</span>)}</div></div>
           </>}
           {panel==='decisions'&&<>
             <Link className="logic-link" href="/rules?kind=decision_table">在规则与决策工作台统一维护与发布 →</Link>
@@ -473,7 +483,7 @@ export default function ExpertTemplateWorkspace({ active }: { active: boolean })
             <p className="rounded-xl bg-accent p-3 text-xs leading-5 text-primary">{libraryMode === "batch" ? `为所选 ${batchSteps.length} 道工序统一选择标准工序` : libraryMode === "replace" && selectedStep ? `为“${selectedStep.label}”选择标准工序` : selected ? `点击工序，接在“${selectedGroup?.label ?? selectedStep?.label ?? "所选节点"}”后面` : "点击或拖入白板，添加标准工序"}</p>
             {operationEditor !== null && template.operations[operationEditor] && <section className="space-y-2 border-t border-border pt-4"><div className="flex items-center justify-between"><h3 className="text-xs font-semibold text-muted-foreground">标准工序配置</h3><button aria-label="关闭标准工序配置" onClick={() => setOperationEditor(null)}><X className="size-3.5 text-muted-foreground" /></button></div><OperationEditor operation={template.operations[operationEditor]} editable={editable} units={catalog.units} models={catalog.models} quantityModels={catalog.quantity_models} onChange={(values) => updateOperation(operationEditor, values)} onRemove={() => { update((copy) => { copy.operations.splice(operationEditor, 1); }); setOperationEditor(null); }} /></section>}
             <div className="relative"><Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" /><Input aria-label="搜索标准工序" placeholder="搜索名称或工艺方法" className="pl-9" value={operationSearch} onChange={(event) => setOperationSearch(event.target.value)} /></div>
-            <div className="space-y-2">{filteredOperations.map((item) => <div key={item.id} draggable={editable && libraryMode === "insert"} onDragStart={(event) => { event.dataTransfer.setData("application/knowledgeos-operation", item.id); event.dataTransfer.effectAllowed = "copy"; }} className="flex items-center gap-1 rounded-xl border border-border bg-white hover:border-primary/40">
+            <div className="space-y-2">{filteredOperations.map((item) => <div key={item.id} draggable={editable && libraryMode === "insert"} onDragStart={(event) => { event.dataTransfer.setData("application/knowledgeos-operation", item.id); event.dataTransfer.effectAllowed = "copy"; }} className="flex items-center gap-1 rounded-xl border border-border bg-card hover:border-primary/40">
               <GripVertical className="ml-2 size-3.5 shrink-0 text-slate-300" /><button disabled={!editable} className="min-w-0 flex-1 py-3 text-left" onClick={() => chooseOperation(item)}><p className="truncate text-sm font-medium">{item.label}</p><p className="mt-0.5 truncate text-xs text-muted-foreground">{item.method ?? item.cost_basis} · v{item.id.split(":").at(-1)}</p></button>
               {template.operations.some((operation) => `operation:${operation.id}:${operation.version}` === item.id) && <button aria-label={`编辑标准工序 ${item.label}`} onClick={() => setOperationEditor(template.operations.findIndex((operation) => `operation:${operation.id}:${operation.version}` === item.id))} className="mr-2 grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-secondary"><Settings2 className="size-3.5" /></button>}
             </div>)}</div>
@@ -522,17 +532,35 @@ export default function ExpertTemplateWorkspace({ active }: { active: boolean })
       <section aria-label="工艺白板区域" tabIndex={0} className="@container relative flex min-w-0 flex-1 flex-col outline-none">
         {error && <div role="alert" className="absolute left-[76px] right-4 top-4 z-30 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 shadow-sm"><CircleAlert className="mt-0.5 size-4 shrink-0" /><p className="flex-1">{error}</p><button aria-label="关闭错误提示" onClick={() => setError("")}><X className="size-4" /></button></div>}
         <div className="relative min-h-0 flex-1">
-          <RouteCanvas template={template} operations={opChoices} editable={editable} selectedIds={selectedIds} selectedEdges={selectedEdges} layoutRevision={layoutRevision} restoredPositions={restoredPositions} counts={preview ? stageCounts : undefined} resolvedOperations={preview?resolvedOperations:undefined} collapsedGroups={collapsedGroups} onToggleGroup={toggleGroup}
-            onSelect={chooseSelection} onWorkspaceFocus={() => dispatchLayout({ type: "canvas-focus" })}
+          {selectedIds.length <= 1 && <CardJump items={outline} current={selected} onPick={id => focusCard(id, false)} label="工序或阶段" />}
+          {!!allItems.length && <div className="board-actions" role="group" aria-label="工艺图布局">
+            {!!template.groups.length && <button onClick={() => {
+              const collapse = template.groups.some(group => !collapsedGroups.includes(group.id));
+              if (collapse && selectedIds.some(id => template.steps.some(step => step.id === id && step.parent))) clearSelection();
+              setCollapsedGroups(collapse ? template.groups.map(group => group.id) : []);
+            }}><Layers3 />{template.groups.every(group => collapsedGroups.includes(group.id)) ? "展开阶段" : "折叠阶段"}</button>}
+            <button onClick={arrange}><Workflow />整理视图</button>
+          </div>}
+          <RouteCanvas inspectorOpen={showInspector} template={template} operations={opChoices} editable={editable} selectedIds={selectedIds} selectedEdges={selectedEdges} layoutRevision={layoutRevision} restoredPositions={restoredPositions} counts={preview ? stageCounts : undefined} resolvedOperations={preview?resolvedOperations:undefined} collapsedGroups={collapsedGroups} onToggleGroup={toggleGroup}
+            onSelect={(ids, edges) => chooseSelection(ids, edges, showInspector && ids.length === 1)} onWorkspaceFocus={() => dispatchLayout({ type: "canvas-focus" })}
             onRename={rename} onAppend={append} onInside={addInside} onDuplicate={(id) => duplicate([id])}
             onInspect={inspectCard}
             onConnect={(connection) => { if (connection.source && connection.target) attempt(() => commit(connectRoute(templateRef.current, connection.source!, connection.target!))); }}
-            onDeleteEdge={(from, to) => update((copy) => { copy.edges = copy.edges.filter((edge) => edge.from !== from || edge.to !== to); })}
+            onDeleteEdge={(from, to) => {
+              update(copy => { copy.edges = copy.edges.filter(edge => edge.from !== from || edge.to !== to); });
+              setSelectedEdges([]);
+            }}
             onMove={(id, parent) => attempt(() => { commit(moveRouteStep(templateRef.current, id, parent)); if (parent) setCollapsedGroups(old => old.filter(group => group !== parent)); })}
-            onDragStart={() => { dragStart.current = snapshot(); }} onDragEnd={finishDrag}
+            onDragStart={() => { dragStart.current = snapshot(); }} onDragEnd={finishDrag} onBeforeAlign={rememberLayout}
             onDropOperation={(ref, parent) => { const operation = opChoices.find((item) => item.id === ref); if (!operation) return;
               return parent ? addSequence([operation.label], undefined, parent, operation) : append(selected || undefined, operation); }} onFlow={setFlow} />
-          {editable && selectedIds.length > 1 && <div className="absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-xl border border-border bg-white p-2 shadow-lg"><span className="px-2 text-xs text-muted-foreground">已选 {selectedIds.length} 项</span><Button size="sm" variant="outline" onClick={connectSelection}><ArrowRight className="size-3.5" /> 串联</Button><Button size="sm" variant="ghost" onClick={() => duplicate(selectedIds)}><Copy className="size-3.5" /> 复制</Button><Button size="sm" variant="ghost" onClick={() => removeSelected()}><Trash2 className="size-3.5" /></Button></div>}
+          {editable && selectedIds.length > 1 && <div className="board-actions route-selection" role="group" aria-label="多选操作">
+            <span>已选 {selectedIds.length} 项</span>
+            <button type="button" onClick={() => togglePanel("properties")} aria-pressed={showInspector}><SlidersHorizontal />批量配置</button>
+            <button type="button" onClick={connectSelection}><ArrowRight />串联</button>
+            <button type="button" onClick={() => duplicate(selectedIds)}><Copy />复制</button>
+            <button type="button" onClick={() => removeSelected()} aria-label="删除所选工序"><Trash2 /></button>
+          </div>}
           {template.steps.length === 0 && template.groups.length === 0 && <div className="absolute inset-0 grid place-items-center p-6"><div className="max-w-sm text-center"><span className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-border bg-card text-primary"><Workflow className="size-6" /></span><h2 className="mt-5 text-lg font-semibold">从第一道工序开始</h2><p className="mt-2 text-sm leading-7 text-muted-foreground">从工序库选择标准工序，或直接粘贴工序清单，逐步建立可验证的路线。</p><div className="mt-5 flex flex-wrap justify-center gap-2">{editable && <><Button onClick={() => append()}><Plus className="size-4" />添加工序</Button><Button variant="outline" onClick={() => setPanel("sequence")}><ClipboardPaste className="size-4" />粘贴清单</Button></>}</div></div></div>}
         </div>
       </section>
@@ -543,11 +571,14 @@ export default function ExpertTemplateWorkspace({ active }: { active: boolean })
           <button aria-label="收起属性侧栏" onClick={() => dispatchLayout({ type: "close", side: "right" })} className="grid size-7 place-items-center rounded text-muted-foreground hover:bg-secondary"><PanelRightClose className="size-4" /></button>
         </div>
         <div key={selectedIds.join('|')} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+          {selectedIds.length === 1 && <NeighborLinks
+            neighbors={relations.neighbors} stageDirections={relations.stageDirections}
+            labels={new Map(outline.map(item => [item.id, item.label]))} onPick={focusCard} />}
           {selectedIds.length > 1 && batchSteps.length ? <BatchProperties steps={batchSteps} editable={editable} allowItem={batchSteps.every(step => step.parent && template.groups.find(group => group.id === step.parent)?.group_mode !== 'conditional')} decisions={decisionChoices} onApply={applyBatch} onLibrary={() => { setLibraryMode('batch'); setPanel('operations'); }} onDecisions={() => setPanel('decisions')} /> : cardProperties}
           {selectedGroup && selectedIds.length === 1 && <div className="space-y-2 border-t pt-3"><Button className="w-full" size="sm" variant="outline" disabled={!batchSteps.length} onClick={() => { setCollapsedGroups(old => old.filter(id => id !== selectedGroup.id)); chooseSelection(batchSteps.map(step => step.id), []); }}>批量配置组内 {batchSteps.length} 道工序</Button>{editable && <Button className="w-full" size="sm" variant="ghost" onClick={() => { const tail = outline.filter(item => item.parent === selectedGroup.id).at(-1); if (tail) { setCollapsedGroups(old => old.filter(id => id !== selectedGroup.id)); inspectCard(tail.id); } setPanel('sequence'); }}>批量追加组内工序</Button>}</div>}
           {editable && selectedIds.length === 1 && <Button className="w-full" size="sm" variant="outline" onClick={() => duplicateAfter(selected)}><Copy className="size-3.5" />复制并接在后面 <kbd className="ml-auto text-xs text-muted-foreground">⌘⇧D</kbd></Button>}
         </div>
       </aside>}
-    </div></>}
+    </div>
   </main>;
 }

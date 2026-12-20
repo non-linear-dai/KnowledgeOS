@@ -60,8 +60,8 @@ test('only known views are accepted from links', () => {
 
 test('a definition operation reads as field rows, with empty fields left out of a creation', () => {
   const rows = diff.operationRows({ type: 'create', targetKind: 'predicate', targetId: 'component_level', after: { id: 'component_level', label: '部件层级', description: '', config: { value_type: 'enum', allowed: ['part', 'material'], minimum: null } } });
-  assert.deepEqual(rows.map(row => [row.field, row.after]), [['标识', 'component_level'], ['名称', '部件层级'], ['config · value_type', 'enum'], ['config · allowed', 'part、material']]);
-  assert.deepEqual(diff.operationTarget({ type: 'create', targetKind: 'predicate', targetId: 'component_level', after: { label: '部件层级' } }), { id: 'component_level', label: '部件层级', kind: '判断类型', type: '新建' });
+  assert.deepEqual(rows.map(row => [row.field, row.after]), [['名称', '部件层级'], ['配置 · 取值类型', '枚举选项'], ['配置 · 可选值', 'part、material'], ['标识', 'component_level']]);
+  assert.deepEqual(diff.operationTarget({ type: 'create', targetKind: 'predicate', targetId: 'component_level', after: { label: '部件层级' } }), { id: 'component_level', label: '部件层级', kind: '判断类型', type: '新增' });
 });
 
 test('an update lists changed fields first and keeps unchanged ones for context', () => {
@@ -71,7 +71,7 @@ test('an update lists changed fields first and keeps unchanged ones for context'
 });
 
 test('knowledge patches become location, operation and value rows', () => {
-  assert.deepEqual(diff.patchRows([{ op: 'replace', path: '/knowledge/attrs/summary', value: '定位为中端伺服模块' }]), [{ op: '替换', path: '/knowledge/attrs/summary', value: '定位为中端伺服模块' }]);
+  assert.deepEqual(diff.patchRows([{ op: 'replace', path: '/knowledge/attrs/summary', value: '定位为中端伺服模块' }]), [{ op: '修改', path: '/knowledge/attrs/summary', value: '定位为中端伺服模块' }]);
   assert.deepEqual(diff.patchRows({ ops: [{ op: 'add', path: '/a', value: 2 }] }), [{ op: '添加', path: '/a', value: '2' }]);
   assert.deepEqual(diff.patchRows({ op: 'studio_batch' }), []);
 });

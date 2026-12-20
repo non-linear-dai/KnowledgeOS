@@ -7,7 +7,7 @@ name = "knowledgeos"
 version = "4.5.0"
 description = "KnowledgeOS Python backend"
 requires-python = ">=3.10"
-dependencies = ["PyYAML>=6,<7", "jsonschema>=4,<5", "rdflib>=7.6,<8", "pyshacl>=0.40,<0.41"]
+dependencies = ["pypdf>=6.10,<7", "defusedxml>=0.7,<1", "PyYAML>=6,<7", "jsonschema>=4,<5", "rdflib>=7.6,<8", "pyshacl>=0.40,<0.41"]
 
 [project.optional-dependencies]
 test = ["pytest>=8,<10"]
@@ -15,6 +15,7 @@ test = ["pytest>=8,<10"]
 [project.scripts]
 knowledgeos = "knowledge_os.cli:main"
 knowledgeos-assistant = "knowledgeos_assistant.gateway:main"
+knowledgeos-extractor = "knowledgeos_extractor.__main__:main"
 knowledgeos-mcp = "knowledgeos_mcp.server:main"
 
 [tool.setuptools.packages.find]
@@ -22,3 +23,6 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["pytests"]
+
+[tool.setuptools.package-data]
+knowledge_os = ["recognize.swift"]

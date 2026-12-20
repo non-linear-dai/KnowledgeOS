@@ -221,6 +221,97 @@ test('focus layout fits types into compact vertical columns without changing glo
   assert.deepEqual(layoutFocusedNodes(global, (node) => node.data.kind, whiteboardKinds, 'concept:b', { 'concept:a': { x: 42, y: 43 } })[0].position, { x: 42, y: 43 });
 });
 
+const { directRelationships, layoutRelatedNodes, relationshipPorts, relationshipViewport } = load('../app/canvas-state.ts');
+const relatedGrid = (nodes, area, positions = {}, edges = []) => layoutRelatedNodes(
+  nodes, node => node.data.kind, ['relation', 'concept', 'predicate'], 'org', area, positions, edges);
+
+test('relationship focus fills the tall area next to details and restores type columns on desktop', () => {
+  const nodes = ['org','c1','c2','c3','r1','r2','r3','r4','p1','p2','p3','p4'].map(id => ({
+    id, data: { kind: id.startsWith('p') ? 'predicate' : id.startsWith('r') ? 'relation' : 'concept' },
+    position: { x: 2030, y: 1300 },
+  }));
+  const before = structuredClone(nodes);
+  const narrow = { x: 76, y: 60, width: 362, height: 664 };
+  const edges = [1, 2, 3].map(i => ({ source: 'r' + i, target: 'c' + i }));
+  const compact = relatedGrid(nodes, narrow, {}, edges);
+  const byId = Object.fromEntries(compact.map(node => [node.id, node.position]));
+  assert.equal(new Set(compact.map(node => node.position.x)).size, 2);
+  assert.equal(byId.r1.x, byId.c1.x);
+  assert(Math.abs(byId.r1.y - byId.c1.y) <= 228);
+  const view = relationshipViewport(compact, narrow);
+  assert(view.zoom >= .58);
+  const height = Math.max(...compact.map(node => node.position.y)) + 160;
+  assert(height * view.zoom > narrow.height * .94);
+  const wide = { x: 76, y: 60, width: 908, height: 720 };
+  const full = relatedGrid(nodes, wide);
+  assert.equal(new Set(full.map(node => node.position.x)).size, 3);
+  for (const kind of ['relation','concept','predicate']) {
+    assert.equal(new Set(full.filter(n => n.data.kind === kind).map(n => n.position.x)).size, 1);
+  }
+  assert(relationshipViewport(full, wide).zoom > .95);
+  assert.deepEqual(relatedGrid(nodes, narrow, { org: { x: 14, y: 19 } })[0].position, { x: 14, y: 19 });
+  assert.deepEqual(nodes, before);
+});
+
+test('focused cards untangle reversed endpoints without moving the center or changing type columns', () => {
+  const nodes = ['org','a','b','r1','r2','r3','p1','p2','p3'].map(id => ({
+    id, data: { kind: id.startsWith('p') ? 'predicate' : id.startsWith('r') ? 'relation' : 'concept' },
+  }));
+  const links = [
+    {source: 'org', target: 'r1'}, {source: 'r2', target: 'org'}, {source: 'org', target: 'r3'},
+    {source: 'r1', target: 'b'}, {source: 'a', target: 'r3'},
+  ];
+  const area = { width: 960, height: 680 };
+  const positions = edges => Object.fromEntries(relatedGrid(nodes, area, {}, edges).map(n => [n.id, n.position]));
+  const before = positions([]), after = positions(links);
+  assert.deepEqual(after.org, before.org);
+  for (const node of nodes) assert.equal(after[node.id].x, before[node.id].x);
+  assert((before.r1.y - before.r3.y) * (before.b.y - before.a.y) < 0);
+  assert((after.r1.y - after.r3.y) * (after.b.y - after.a.y) > 0);
+  assert.deepEqual(positions(links), after);
+});
+
+test('relationship preview follows only visible direct links in both directions, including parallel edges', () => {
+  const edges = [
+    {id: 'from', source: 'org', target: 'relation'}, {id: 'to', source: 'relation', target: 'market'},
+    {id: 'other', source: 'org', target: 'country'}, {id: 'parallel', source: 'relation', target: 'market'},
+  ];
+  const relation = directRelationships('relation', edges);
+  assert.deepEqual(relation.neighbors, new Set(['org', 'market']));
+  assert.deepEqual(relation.links, new Set(['from', 'to', 'parallel']));
+  assert.deepEqual(directRelationships('market', edges).neighbors, new Set(['relation']));
+  assert.equal(directRelationships(null, edges), null);
+  assert.equal(directRelationships('missing', edges), null);
+});
+
+test('relationship fit keeps every card clear of the inspector and controls, even for uneven groups', () => {
+  for (const [width, height] of [[228, 197], [283, 326], [362, 664], [892, 560], [1560, 620]]) {
+    const area = { x: 76, y: 76, width, height };
+    for (const count of [1, 2, 3, 4, 7, 12, 19, 37, 71]) {
+      const nodes = Array.from({ length: count }, (_, i) => ({ id: i ? String(i) : 'org', data: { kind: i ? 'predicate' : 'concept' } }));
+      const grid = relatedGrid(nodes, area);
+      const view = relationshipViewport(grid, area);
+      assert(view.zoom > 0 && view.zoom <= 1.35);
+      if (count === 1 && width > 350) assert.equal(view.zoom, 1.35);
+      for (const [i, { position: { x, y } }] of grid.entries()) {
+        assert(view.x + x * view.zoom >= area.x && view.x + (x + 248) * view.zoom <= area.x + width);
+        assert(view.y + y * view.zoom >= area.y && view.y + (y + 160) * view.zoom <= area.y + height);
+        assert(grid.slice(0, i).every(({ position }) => Math.abs(position.x - x) >= 248 || Math.abs(position.y - y) >= 160));
+      }
+    }
+  }
+});
+
+test('long focus connections use the gutters while immediate neighbors keep direct ports', () => {
+  const a = { x: 0, y: 0 };
+  assert.equal(relationshipPorts(a, { x: 0, y: 188 }), null);
+  assert.equal(relationshipPorts(a, { x: 312, y: 564 }), null);
+  assert.equal(relationshipPorts(a, { x: 0, y: 564 }).sourceSide, 'right');
+  assert.equal(relationshipPorts({ x: 312, y: 564 }, { x: 312, y: 0 }).targetSide, 'left');
+  assert.equal(relationshipPorts(a, { x: 624, y: 0 }).targetSide, 'bottom');
+  assert.equal(relationshipPorts(a, { x: 624, y: 376 }).bridge, true);
+});
+
 test('concept focus includes the opposite concept of each connected relation only', () => {
   const definitions = [
     { ...base, id: 'organization', kind: 'concept' },
@@ -360,4 +451,363 @@ test('live metadata takes priority over demo content and personal credentials st
     await api.loadStudioSnapshot();
     assert.equal(headers[1], undefined);
   } finally { globalThis.fetch = originalFetch; }
+});
+
+const { alignSelection, arrangeColumns, arrangeDecision, diagramViewport, branchViewport, focusBranches, focusMask, traceConnections, revealCard, wireEmphasis } = load('../app/board-layout.ts');
+const { routeRelationshipWires, routeWires, roundedWire } = load('../app/wire-routing.ts');
+const { registryEntryViewport } = load('../app/canvas-state.ts');
+
+test('unequal decision cards clear one another, preserve branch order and center the join', () => {
+  const item = (id, level, height, ...parents) => ({ id, level, height, width: 240, parents });
+  const items = [item('input', 0, 180), item('a', 1, 580, 'input'), item('b', 1, 170, 'input'),
+    item('d', 2, 180, 'b'), item('c', 2, 230, 'a'), item('result', 3, 190, 'd', 'c')];
+  const original = structuredClone(items);
+  const positions = arrangeColumns(items);
+  assert.deepEqual(items, original);
+  assert.deepEqual(arrangeColumns(items), positions);
+  assert(positions.get('a').y + 580 < positions.get('b').y);
+  assert(positions.get('c').y + 230 < positions.get('d').y);
+  assert.equal(positions.get('result').y + 95, positions.get('input').y + 90);
+  assert.equal(positions.get('input').y + 90, (positions.get('b').y + 170) / 2);
+});
+
+test('ontology wiring separates parallel tracks and routes across columns inside an empty row gap', () => {
+  const box = (x, y) => ({ x, y, width: 248, height: 160 });
+  const boxes = new Map([['org', box(0, 0)], ['first', box(312, 188)], ['second', box(312, 376)],
+    ['blocker', box(312, 0)], ['far', box(624, 188)]]);
+  const wires = ['first', 'second', 'far'].map((target, i) => ({
+    id: target, source: 'org', target, sourceSide: 'right', targetSide: i === 2 ? 'top' : 'left',
+    sourceOffset: i * 18 - 18, targetOffset: 0,
+  }));
+  const routes = routeRelationshipWires(boxes, wires);
+  assert.deepEqual(routeRelationshipWires(boxes, wires), routes);
+  const [first, second] = ['first','second'].map(id => routes.get(id)[1].x);
+  assert(Math.abs(first - second) >= 9);
+  assert([first, second].every(x => x > 248 && x < 312));
+  const far = routes.get('far');
+  assert(far[1].x > 248 && far[1].x < 312);
+  assert(far[2].y > 160 && far[2].y < 188);
+  assert.equal(far[2].y, far[3].y);
+  assert(far[3].x > 624);
+});
+
+test('skipping a column reserves distinct tracks beyond the cards, short links stay direct', () => {
+  const boxes = new Map([['a', { x: 0, y: 30, width: 230, height: 100 }],
+    ['b', { x: 320, y: 0, width: 230, height: 480 }], ['c', { x: 640, y: 50, width: 230, height: 100 }]]);
+  const links = ['b', 'c', 'c', 'c'].map((target, i) => ({ id: String(i), source: 'a', target }));
+  const paths = routeWires(boxes, links);
+  assert.deepEqual(routeWires(boxes, links), paths);
+  assert.equal(paths.get('0').length, 4);
+  const tracks = links.slice(1).map(link => paths.get(link.id));
+  assert.equal(new Set(tracks.map(track => track[2].y)).size, 3);
+  for (const track of tracks) {
+    assert(track[2].y < 0 || track[2].y > 480);
+    assert(track[1].x < 320 && track[4].x > 550);
+    const path = roundedWire(track);
+    assert.match(path, /^M230 .*Q.*L640 /);
+    assert(!path.includes('NaN'));
+  }
+});
+
+test('branches follow both source and destination port order without mutating business inputs', () => {
+  const item = (id, level, ...parents) => ({ id, level, height: 120, width: 240, parents });
+  const items = [item('input', 0), item('b', 1, 'input'), item('a', 1, 'input'), item('out', 2, 'a', 'b')];
+  items[3].inputs = ['a', 'b'];
+  const sorted = arrangeColumns(items);
+  assert(sorted.get('a').y < sorted.get('b').y);
+  delete items[3].inputs;
+  items[0].outputs = ['a', 'b'];
+  assert.deepEqual(arrangeColumns(items), sorted);
+  assert.equal(items[1].id, 'b');
+});
+
+test('parallel wires keep their measured ports and use separate elbows; process forks spread out', () => {
+  const boxes = new Map([['a', { x: 0, y: 0, width: 240, height: 260 }], ['b', { x: 330, y: 0, width: 240, height: 260 }]]);
+  const wires = [0, 1, 2].map(i => ({id:String(i), source:'a', target:'b', sourceY:35+i*24, targetY:162+i*24}));
+  const paths = [...routeWires(boxes, wires).values()];
+  assert.equal(new Set(paths.map(path => path[1].x)).size, 3);
+  assert.deepEqual(paths.map(path => path[0].y), [35, 59, 83]);
+  assert.deepEqual(paths.map(path => path.at(-1).y), [162, 186, 210]);
+  assert(paths[0][1].x > paths[1][1].x && paths[1][1].x > paths[2][1].x);
+  boxes.set('c', { x: 330, y: 300, width: 240, height: 260 });
+  const fork = routeWires(boxes, [{id:'ab', source:'a', target:'b'}, {id:'ac', source:'a', target:'c'}]);
+  assert(fork.get('ab')[0].y < fork.get('ac')[0].y);
+});
+
+test('tracing keeps ancestors and descendants distinct and ignores siblings at a join', () => {
+  const edges = ['ab', 'bc', 'cd', 'de', 'xd', 'by'].map(id => ({id, source:id[0], target:id[1]}));
+  const result = traceConnections(edges, ['c']);
+  assert.deepEqual([...result.neighbors.upstream], ['b']);
+  assert.deepEqual([...result.neighbors.downstream], ['d']);
+  assert.equal(result.nodes.get('a'), 'upstream');
+  assert.equal(result.edges.get('de'), 'downstream');
+  assert.equal(result.nodes.has('x'), false);
+  assert.equal(result.nodes.has('y'), false);
+  assert.deepEqual([...result.direct], ['bc', 'cd']);
+  assert.equal(wireEmphasis(result, 'bc', true).style.stroke, 'var(--upstream)');
+  assert.equal(wireEmphasis(result, 'cd', true).style.stroke, 'var(--brand-blue)');
+  assert.equal(wireEmphasis(result, 'xd', true).style.stroke, 'var(--wire-muted)');
+  assert.equal(wireEmphasis(result, 'xd', true, true).style.stroke, 'var(--warning)');
+  assert.equal(wireEmphasis(result, 'xd', false).style.stroke, 'var(--wire)');
+  assert.equal(traceConnections([...edges, {id:'ea', source:'e',target:'a'}], ['c']).nodes.has('c'), false);
+});
+
+test('focus keeps complete paths through one node and drops parallel branches and bypasses', () => {
+  const edges = ['ab', 'bc', 'cd', 'de', 'bd', 'bx', 'xd', 'xy', 'uv'].map(id => ({id, source:id[0], target:id[1]}));
+  const mask = id => focusMask(id, traceConnections(edges, [id]), edges);
+  assert.deepEqual(mask('c').nodes, new Set(['a', 'b', 'c', 'd', 'e']));
+  assert.deepEqual(mask('c').edges, new Set(['ab', 'bc', 'cd', 'de']));
+  assert.deepEqual(mask('x').edges, new Set(['ab', 'bx', 'xd', 'de', 'xy']));
+  assert.deepEqual(mask('z'), { nodes: new Set(['z']), edges: new Set() });
+});
+
+test('focus limits each direction by hop count and excludes side branches and cross-links', () => {
+  const links = ['ab','bc','cd','de','ef','fg','xc','by','be','az'].map(id => ({id,source:id[0],target:id[1]}));
+  const trace = traceConnections(links, ['d']);
+  const show = (direction, depth) => focusMask('d', trace, links, [], {direction, depth});
+  assert.deepEqual(trace.span, { upstream: 3, downstream: 3 });
+  assert.deepEqual(show('upstream', 1).nodes, new Set(['d','c']));
+  assert.deepEqual(show('upstream', 2).edges, new Set(['cd','bc','xc']));
+  assert.deepEqual(show('downstream', 1).edges, new Set(['de']));
+  assert.deepEqual(show('downstream', null).nodes, new Set(['d','e','f','g']));
+  assert.deepEqual(show('both', 2).edges, new Set(['cd','bc','xc','de','ef']));
+  assert.deepEqual(show('both', null), focusMask('d', trace, links));
+  assert(!show('both', null).edges.has('be'));
+});
+
+test('one hop keeps direct connections only, including parallel ports and shortcuts', () => {
+  const links = ['ab','bc','cd','ac','ac2'].map(id => ({id,source:id[0],target:id[1]}));
+  const trace = traceConnections(links, ['a']);
+  const show = (direction, depth) => focusMask('a', trace, links, [], {direction, depth});
+  assert.deepEqual(trace.span, {upstream:0,downstream:2});
+  assert.deepEqual(show('both', 1).edges, new Set(['ab','ac','ac2']));
+  assert.deepEqual(show('downstream', 2).edges, new Set(['ab','bc','cd','ac','ac2']));
+  assert.deepEqual(show('upstream', null), {nodes:new Set(['a']),edges:new Set()});
+});
+
+test('branch controls deduplicate parallel connections and preserve a join reached by another path', () => {
+  const links = ['ia','ab','ab2','ac','bd','cd','de','bf'].map(id => ({id,source:id[0],target:id[1]}));
+  const trace = traceConnections(links, ['a']);
+  const changes = new Map([['downstream:b', false]]);
+  const show = () => focusBranches('a', trace, links, [], undefined, changes);
+  const branch = (id, direction = 'downstream') => show().controls.get(id).find(item => item.direction === direction);
+  assert.deepEqual(show().nodes, new Set(['i','a','b','c','d','e']));
+  assert.deepEqual(show().edges, new Set(['ia','ab','ab2','ac','cd','de']));
+  assert.equal(branch('b').hidden, 1);
+  changes.set('downstream:c', false);
+  assert.deepEqual(show().nodes, new Set(['i','a','b','c']));
+  assert.equal(branch('b').hidden, 3);
+  assert.equal(branch('c').hidden, 2);
+  changes.set('downstream:a', false);
+  assert.equal(branch('a').hidden, 5);
+  changes.set('upstream:a', false);
+  assert.equal(branch('a', 'upstream').hidden, 1);
+  assert.deepEqual(show().nodes, new Set(['a']));
+  changes.set('downstream:a', true);
+  assert.deepEqual(show().nodes, new Set(['a','b','c']));
+  assert.equal(branch('b').expanded, false);
+});
+
+test('a local expansion can cross the depth limit without expanding siblings or the opposite direction', () => {
+  const links = ['ia','ab','ac','bd','ce','df'].map(id => ({id,source:id[0],target:id[1]}));
+  const trace = traceConnections(links, ['a']);
+  const view = focusBranches('a', trace, links, [], {direction:'downstream',depth:1}, new Map([['downstream:b',true]]));
+  assert.deepEqual(view.nodes, new Set(['a','b','c','d']));
+  assert.equal(view.controls.get('c')[0].hidden, 1);
+  assert.equal(view.controls.get('d')[0].hidden, 1);
+  assert.deepEqual(view.controls.get('a').map(item => item.direction), ['downstream']);
+});
+
+test('branch expansion pins the center and preserves zoom when space allows', () => {
+  const view = { x: 420, y: 320, zoom: .8 };
+  const area = { x: 80, y: 60, width: 700, height: 500 };
+  assert.deepEqual(branchViewport(view, area, {x:-200,y:-150,width:500,height:300}), view);
+  const wide = { x:-220, y:-200, width:1260, height:380 };
+  const next = branchViewport(view, area, wide);
+  assert(next.zoom < view.zoom);
+  assert.equal(next.y, view.y);
+  assert(next.x + wide.x * next.zoom >= area.x - .01);
+  assert(next.x + (wide.x + wide.width) * next.zoom <= area.x + area.width + .01);
+});
+
+test('focused view fits the whole branch unless the path is too long to read', () => {
+  const area = {x:80, y:72, width:700, height:540};
+  const cards = new Map(Array.from({length: 32}, (_,i) => [String(i), {x:i*330, y:0, width:240, height:180}]));
+  const links = Array.from({length: 31}, (_,i) => ({id:'e'+i,source:String(i),target:String(i+1)}));
+  const view = (count, mode) => diagramViewport(area, new Map([...cards].slice(0,count)),
+    links.slice(0,count-1), new Map(), [String(count-2)], mode);
+  assert.deepEqual(view(5,'focus'), view(5,'fit'));
+  const focused = view(32,'focus');
+  assert(focused.zoom > view(32,'fit').zoom);
+  for (const id of ['29','30','31']) {
+    const card = cards.get(id);
+    assert(card.x * focused.zoom + focused.x >= area.x - .01);
+    assert((card.x + card.width) * focused.zoom + focused.x <= area.x + area.width + .01);
+  }
+});
+
+test('the panel-safe viewport contains the selection, direct neighbors and detours, including narrow boards', () => {
+  const cards = new Map(['a','b','c','d'].map((id,i) => [id, {x: i*330, y: 0, width:240, height:280}]));
+  const links = [{ id:'ac',source:'a',target:'c' }, { id:'cd',source:'c',target:'d' }];
+  const routes = routeWires(cards,links);
+  for (const area of [{x:82,y:78,width:820,height:600},{x:68,y:64,width:283,height:230}]) {
+    const view = diagramViewport(area,cards,links,routes,['c'],'inspect');
+    const inside = ({x,y}) => x * view.zoom + view.x >= area.x - .01 && x * view.zoom + view.x <= area.x + area.width + .01 &&
+      y * view.zoom + view.y >= area.y - .01 && y * view.zoom + view.y <= area.y + area.height + .01;
+    assert([...routes.values()].flat().every(inside));
+    assert(inside({x:0,y:0}) && inside({x:1230,y:280}));
+  }
+});
+
+test('opening an inspector only pans enough to reveal the selected card, preserving zoom', () => {
+  const view = { x: 40, y: 60, zoom: .8 };
+  const area = { x: 80, y: 60, width: 650, height: 500 };
+  const box = { x: 180, y: 90, width: 240, height: 180 };
+  assert.deepEqual(revealCard(view, box, area), view);
+  const next = revealCard(view, { ...box, x: 800 }, area);
+  assert.equal(next.x + (800 + box.width) * next.zoom, area.x + area.width);
+  assert.equal(next.zoom, view.zoom);
+  assert.equal(next.y, view.y);
+  assert.deepEqual(revealCard(view, box, { ...area, width: 80 }), view);
+});
+
+test('the default viewport keeps whole readable business columns on narrow and desktop boards', () => {
+  for (const width of [298, 690, 1284]) {
+    const first = { x: 360, y: 84 };
+    const viewport = registryEntryViewport({ x: 76, width }, first, 330, 248);
+    const left = viewport.x + first.x * viewport.zoom;
+    assert(viewport.zoom >= .86 && viewport.zoom <= 1.05);
+    assert(left >= 76 && left + 248 * viewport.zoom <= 76 + width);
+    assert(viewport.y + first.y * viewport.zoom >= 70);
+  }
+});
+
+test('a focused concept sits between relations and attributes, short columns center vertically', () => {
+  const nodes = ['concept', 'relation', 'predicate', 'predicate', 'predicate'].map((kind, i) => ({ id: String(i), data: { kind } }));
+  const result = layoutFocusedNodes(nodes, node => node.data.kind, ['relation','concept','predicate'], '0', {}, true);
+  const [concept, relation, attribute, middle] = result.map(item => item.position);
+  assert(relation.x < concept.x && concept.x < attribute.x);
+  assert.equal(concept.y, middle.y);
+  assert.equal(relation.y, middle.y);
+});
+
+test('long route viewport starts at the first step and reveals a jumped-to child at reading size', () => {
+  const { routeViewport } = load('../app/board-layout.ts');
+  const first = { x: 0, y: 70, width: 240, height: 132 };
+  const group = { x: 316, y: 0, width: 4800, height: 272 };
+  const child = { x: 3700, y: 86, width: 240, height: 132 };
+  for (const width of [286, 1240]) {
+    const area = { x: 82, y: 76, width, height: 620 };
+    const entry = routeViewport([first, group], area);
+    assert.equal(entry.x, area.x);
+    assert(entry.zoom >= .86);
+    const jump = routeViewport([first, group], area, child);
+    assert.equal(jump.zoom, entry.zoom);
+    assert(jump.x + child.x * jump.zoom >= area.x);
+    assert(jump.x + (child.x + child.width) * jump.zoom <= area.x + area.width + .01);
+  }
+  assert.equal(routeViewport([], { width: 1000, height: 500 }), null);
+});
+
+test('alignment respects the dominant axis, existing gaps, node sizes and input order', () => {
+  const a = { id: 'a', x: 0, y: 12, width: 120, height: 90, selected: true };
+  const b = { ...a, id: 'b', x: 110, y: 0 };
+  const c = { ...a, id: 'c', x: 340, y: 20 };
+  const cards = [c, a, b];
+  const before = structuredClone(cards);
+  const aligned = alignSelection(cards);
+  assert.deepEqual([...aligned], [['a', { x: 0, y: 0 }], ['b', { x: 144, y: 0 }], ['c', { x: 340, y: 0 }]]);
+  assert.deepEqual(cards, before);
+  assert.equal(alignSelection(cards.map(card => ({ ...card, ...aligned.get(card.id) }))).size, 0);
+  assert.deepEqual([...alignSelection([a, { ...b, x: 12, y: 170 }])], [['b', { x: 0, y: 170 }]]);
+});
+
+test('alignment is atomic across groups, obstacles and the group footer', () => {
+  const group = { id: 'stage', x: 0, y: 0, width: 500, height: 250 };
+  const a = { id: 'a', x: 25, y: 86, width: 140, height: 100, selected: true, parentId: group.id };
+  const b = { ...a, id: 'b', x: 200, y: 74 };
+  const obstacle = { ...a, id: 'other', y: 20, height: 64, selected: false };
+  assert.equal(typeof alignSelection([a, group]), 'string');
+  assert.equal(typeof alignSelection([a, b, group, obstacle]), 'string');
+  assert.equal(typeof alignSelection([a, { ...b, parentId: 'other' }, group]), 'string');
+  assert.equal(typeof alignSelection([a, { ...b, x: 25, y: 122 }, group]), 'string');
+  assert.deepEqual([...alignSelection([a, b, group])], [['a', { x: 25, y: 74 }]]);
+});
+
+
+test('five decision ranks use two rows on a panel-sized board, without folding a wide shallow board', () => {
+  const items = Array.from({ length: 5 }, (_, level) => ({
+    id: String(level), level, parents: level ? [String(level - 1)] : [], width: 240, height: 300,
+  }));
+  const area = { x: 82, y: 96, width: 900, height: 630 };
+  const layout = arrangeDecision(items, area, true);
+  assert.deepEqual(layout, arrangeDecision(items, area, true));
+  assert.equal(new Set([...layout.values()].map(p => p.x)).size, 3);
+  assert.equal(layout.get('0').x, layout.get('1').x);
+  assert.equal(layout.get('3').x, layout.get('4').x);
+  const cards = new Map(items.map(item => [item.id, {...item, ...layout.get(item.id)}]));
+  const view = diagramViewport(area, cards, [], new Map(), ['2'], 'focus');
+  assert(view.zoom > .85 && view.zoom < 1);
+  assert.equal((cards.get('1').y + 300) * view.zoom, area.height);
+  assert.equal(new Set([...arrangeDecision(items, {width: 1900, height: 400}).values()].map(p => p.x)).size, 5);
+  assert(diagramViewport({ ...area, width: 1900, height: 1100 }, cards, [], new Map(), [], 'fit').zoom > 1);
+});
+
+test('stacked DAG wires keep their measured endpoints and run below the first card and above branch controls', () => {
+  const cards = new Map([['a', {x:0,y:0,width:240,height:300}], ['b', {x:0,y:396,width:240,height:290}]]);
+  const path = routeWires(cards, [{id:'ab',source:'a',target:'b',sourceY:200,targetY:570}], new Map([['b', []]])).get('ab');
+  assert.deepEqual(path[0], {x:240,y:200});
+  assert.deepEqual(path.at(-1), {x:0,y:570});
+  assert(path[2].y > 300 && path[2].y < 336);
+  assert.equal(path[2].y, path[3].y);
+  assert(path[1].x > 240 && path[4].x < 0);
+});
+
+test('a folded decision leaves forks in separate ranks with stable port order', () => {
+  const rows = [['start',0],['prep',1,'start'],['second',2,'prep'],['first',2,'prep'],['end',3,'first','second']];
+  const items = rows.map(([id, level, ...parents]) => ({ id, level, parents, inputs: parents, width: 240, height: 190 }));
+  const layout = arrangeDecision(items, {width: 760,height: 650});
+  assert.equal(layout.get('start').x, layout.get('prep').x);
+  assert(layout.get('prep').x < layout.get('first').x);
+  assert(layout.get('first').y < layout.get('second').y);
+  assert(layout.get('second').x < layout.get('end').x);
+});
+
+test('a rejected request rechecks the current account, stale responses cannot invalidate another login', async () => {
+  const api = load('../app/knowledgeos-api.ts');
+  const original = globalThis.fetch;
+  let checks = 0;
+  api.accessChanged.addEventListener('recheck', () => checks++);
+  try {
+    api.setSessionToken('first');
+    globalThis.fetch = async () => Response.json({}, { status: 403 });
+    await assert.rejects(api.request('/v1/participants'), { status: 403 });
+    assert.equal(checks, 1);
+    await assert.rejects(api.loadSession(), { status: 403 });
+    assert.equal(checks, 1);
+    globalThis.fetch = async () => Response.json({}, { status: 401 });
+    await assert.rejects(api.request('/v1/studio'), { status: 401 });
+    assert.equal(checks, 2);
+    const stale = api.request('/v1/instances');
+    api.setSessionToken('second');
+    await assert.rejects(stale, { name: 'AbortError' });
+    assert.equal(checks, 2);
+    assert.equal(api.sessionAuthorization().Authorization, 'Bearer second');
+    globalThis.fetch = async () => { throw new Error('offline'); };
+    await assert.rejects(api.signOut(), /offline/);
+    assert.deepEqual(api.sessionAuthorization(), {});
+  } finally { globalThis.fetch = original; }
+});
+
+test('a role name alone cannot open the product when session grants are missing or restricted', async () => {
+  const api = load('../app/knowledgeos-api.ts');
+  const original = globalThis.fetch;
+  try {
+    for (const permissions of [undefined, [], 'read', ['manage']]) {
+      globalThis.fetch = async () => Response.json({ principal: 'example', roles: ['admin'], permissions });
+      await assert.rejects(api.loadSession(), { status: 403 });
+    }
+    globalThis.fetch = async () => Response.json({ principal: 'example', roles: ['admin'], permissions: ['read'] });
+    assert.deepEqual((await api.loadSession()).permissions, ['read']);
+  } finally { globalThis.fetch = original; }
 });

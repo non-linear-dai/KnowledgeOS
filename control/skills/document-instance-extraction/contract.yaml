@@ -2,7 +2,7 @@ format: knowledgeos.skill-contract.v1
 id: document-instance-extraction
 label: 异构文档实例抽取
 kind: extraction
-version: 1.0.0
+version: 1.1.0
 entrypoint: SKILL.md
 
 # 本 Skill 由 Agent 执行，KnowledgeOS 只提供契约并负责验收。
@@ -22,6 +22,12 @@ inputs:
 
 # 抽象的 KnowledgeOS 操作，由适配层绑定到具体端点和凭证。
 knowledgeos_operations:
+  - {id: extraction_sample, permission: propose, optional: true}
+  - {id: extraction_reuse, permission: extract, optional: true}
+  - {id: extraction_feedback, permission: read, optional: true}
+  - {id: extraction_optimize, permission: propose, optional: true}
+  - {id: extraction_repair, permission: extract, optional: true}
+  - {id: extraction_recipe, permission: propose, optional: true}
   - {id: get_extraction_contract, message: contract_request, permission: read}
   - {id: register_source, message: source_document, permission: extract}
   - {id: precheck_submission, message: extraction_submission, mode: precheck, permission: extract}
@@ -64,7 +70,7 @@ self_check:
 # 评测口径：标注集和评分逻辑放在 KnowledgeOS；新 Agent 平台或新版本须先达标再开启 propose。
 # 以下阈值为示例值，需要用企业自己的标注集校准。
 evaluation:
-  gold_set: knowledge/research/extraction-gold/
+  gold_set: evaluation/extraction/
   metrics:
     instance_precision: {min: 0.95}
     instance_recall: {min: 0.85}

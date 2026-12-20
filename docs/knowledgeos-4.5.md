@@ -15,7 +15,7 @@
 1. 停止 API/CLI 写入方，按 4.0 指南做一次离线备份（`knowledgeos backup <目录>`）。
 2. 更新代码后 `pip install -e .`（新增 `knowledgeos-assistant`、`knowledgeos-mcp` 两个命令）。
 3. 首次启动时自动建表：state schema 6（抽取 v2）与 7（参与者、凭证、审批策略）。无需手工迁移。
-4. 环境变量令牌（`KNOWLEDGEOS_AUTH_TOKENS`）与 `dev-serve` 开发令牌继续有效；本地账号与 Agent 凭证是新增方式。首次在 Studio「账户与连接」创建本机所有者（仅能从本机创建一次）。
+4. 环境变量令牌（`KNOWLEDGEOS_AUTH_TOKENS`）与 `dev-serve` 开发令牌继续有效；本地账号与 Agent 凭证是新增方式。首次在 KnowledgeOS 统一登录页创建本机所有者（仅能从本机创建一次）。
 5. 可选：启动 `knowledgeos-mcp --port 8791`（只绑定本机地址）与 `knowledgeos-assistant --port 8790`；Studio 通过 `KNOWLEDGEOS_MCP_BASE_URL`、`KNOWLEDGEOS_ASSISTANT_BASE_URL` 找到它们。本地预览脚本会全部自动启动。
 
 ## 回滚

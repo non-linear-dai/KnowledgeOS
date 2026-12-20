@@ -1,3 +1,4 @@
+import { arrangeColumns, fitColumns, type BoardSpace, branchClearance, bypassOffsets, focusBranches, focusOrigin, traceConnections, type BranchOverrides, type Direction, type FocusScope } from "../board-layout";
 import type { Condition, ExpertTemplate, OperationSummary, RouteStep } from "./template-api";
 
 export function conditionUsesItem(condition?:Condition):boolean { return Boolean(condition && ('source' in condition ? condition.source==='item' : ('all' in condition?condition.all:condition.any).some(conditionUsesItem))); }
@@ -120,10 +121,46 @@ export function moveRouteStep(template: ExpertTemplate, id: string, parent: stri
   return copy;
 }
 
+export function routeLinks(edges: ExpertTemplate["edges"]) {
+  return edges.map(({ from, to }) => ({ id: `${from}>>${to}`, source: from, target: to }));
+}
+
+/** A stage is the boundary between two scopes, not a dependency between its
+ * children. At the beginning/end of a branch offer its stage's neighbors. */
+export function routeTrace(template: ExpertTemplate, selected: string[]) {
+  const links = routeLinks(template.edges);
+  const trace = traceConnections(links, selected);
+  const stageDirections = new Set<Direction>();
+  const parent = selected.length === 1 && template.steps.find(step => step.id === selected[0])?.parent;
+  if (parent) {
+    const outer = traceConnections(links, [parent]);
+    for (const [id, direction] of outer.nodes) trace.nodes.set(id, direction);
+    // First reach a branch entry/exit inside the current stage. The
+    // adjacent stage is one further hop, irrespective of its folded state.
+    for (const [id, direction] of outer.edges) {
+      const depth = trace.boundary[direction] + outer.depths.get(id)!;
+      trace.edges.set(id, direction);
+      trace.depths.set(id, depth);
+      trace.span[direction] = Math.max(trace.span[direction], depth);
+    }
+    for (const direction of ["upstream", "downstream"] as const) {
+      if (!trace.neighbors[direction].size && outer.neighbors[direction].size) {
+        stageDirections.add(direction);
+        trace.neighbors[direction] = outer.neighbors[direction];
+      }
+    }
+  }
+  return { ...trace, stageDirections };
+}
+
 export type RouteBox = { id: string; parent: string | null; x: number; y: number; width: number; height: number };
 
+const stepSize = { width: 240, height: 164 };
+const stageMinWidth = 340;
+const stageInset = 32;
+
 /** Use longest-path columns to keep forks and joins visible in each scope. */
-function layoutScope(ids: string[], edges: ExpertTemplate["edges"], sizes: Map<string, { width: number; height: number }>) {
+function layoutScope(ids: string[], edges: ExpertTemplate["edges"], sizes: Map<string, { width: number; height: number }>, rowGap: number, rows: number) {
   const rank = new Map(ids.map((id) => [id, 0]));
   for (let pass = 0; pass < ids.length; pass++) {
     let changed = false;
@@ -133,37 +170,60 @@ function layoutScope(ids: string[], edges: ExpertTemplate["edges"], sizes: Map<s
     }
     if (!changed) break;
   }
-  const columns = [...new Set(rank.values())].sort((a, b) => a - b);
-  const result = new Map<string, { x: number; y: number }>();
-  let x = 0;
-  for (const column of columns) {
-    let y = 0, width = 0;
-    for (const id of ids.filter((key) => rank.get(key) === column)) {
-      const size = sizes.get(id)!; result.set(id, { x, y });
-      y += size.height + 56; width = Math.max(width, size.width);
-    }
-    x += width + 90;
-  }
-  return result;
+  const local = edges.filter(edge => rank.has(edge.from) && rank.has(edge.to));
+  const hasBypass = local.some(edge => rank.get(edge.to)! - rank.get(edge.from)! > 1);
+  const padding = hasBypass ? bypassOffsets(local.length).at(-1)! : 0;
+  const positions = arrangeColumns(ids.map(id => ({
+    id, level: rank.get(id)!, ...sizes.get(id)!, expandedGroup: sizes.get(id)!.width >= stageMinWidth,
+    parents: local.filter(edge => edge.to === id).map(edge => edge.from),
+  })), 74, rowGap, rows);
+  return { positions, padding };
 }
 
-export function layoutRoute(template: ExpertTemplate, collapsedGroups: string[] = []): RouteBox[] {
-  const sizes = new Map<string, { width: number; height: number }>(template.steps.map((step: RouteStep) => [step.id, { width: 224, height: 116 }]));
+export function layoutRoute(template: ExpertTemplate, collapsedGroups: string[] = [], controls?: ReadonlyMap<string, unknown>, space?: BoardSpace): RouteBox[] {
+  return fitColumns(space, rows => routeColumns(template, collapsedGroups, controls, rows));
+}
+
+function routeColumns(template: ExpertTemplate, collapsedGroups: string[], controls: ReadonlyMap<string, unknown> | undefined, rows: number): RouteBox[] {
+  const rowGap = controls ? 76 : 48;
+  const sizes = new Map(template.steps.map((step: RouteStep) => [step.id, stepSize] as const));
   const children = new Map<string, Map<string, { x: number; y: number }>>();
   for (const group of template.groups) {
     const ids = template.steps.filter((step) => step.parent === group.id).map((step) => step.id);
-    const layout = layoutScope(ids, template.edges, sizes); children.set(group.id, layout);
-    sizes.set(group.id, { width: Math.max(340, ...[...layout.values()].map((point) => point.x + 284)),
-      height: Math.max(240, ...[...layout.values()].map((point) => point.y + 232)) });
-    if (collapsedGroups.includes(group.id)) sizes.set(group.id, { width: 284, height: 144 });
+    const { positions: layout, padding } = layoutScope(ids, template.edges, sizes, rowGap, rows);
+    const contentWidth = Math.max(0, ...[...layout.values()].map(point => point.x + stepSize.width));
+    const width = Math.max(stageMinWidth, contentWidth + 2 * stageInset);
+    const headroom = ids.some(id => controls?.has(id)) ? branchClearance : 0;
+    // Reserve bypass tracks inside the group, clear of its heading and footer.
+    children.set(group.id, new Map([...layout].map(([id, point]) => [id, { x: point.x + (width - contentWidth) / 2, y: point.y + padding + headroom }])));
+    sizes.set(group.id, { width,
+      height: Math.max(240, ...[...layout.values()].map((point) => point.y + stepSize.height + 140 + 2 * padding + headroom)) });
+    if (collapsedGroups.includes(group.id)) sizes.set(group.id, { width: 284, height: 156 });
   }
   const top = [...template.groups.map((group) => group.id), ...template.steps.filter((step) => !step.parent).map((step) => step.id)];
-  const topLayout = layoutScope(top, template.edges, sizes);
+  const { positions: topLayout } = layoutScope(top, template.edges, sizes, rowGap, rows);
   return [
     ...top.map((id) => ({ id, parent: null, ...topLayout.get(id)!, ...sizes.get(id)! })),
     ...template.steps.filter((step) => step.parent).map((step) => ({ id: step.id, parent: step.parent,
-      x: children.get(step.parent!)!.get(step.id)!.x + 30, y: children.get(step.parent!)!.get(step.id)!.y + 82, ...sizes.get(step.id)! })),
+      x: children.get(step.parent!)!.get(step.id)!.x, y: children.get(step.parent!)!.get(step.id)!.y + 86, ...sizes.get(step.id)! })),
   ];
+}
+
+/** Arrange only the filtered stages and operations. Keep the full template
+ * for editing and retain the existing collapsed state of each stage. */
+export function focusedRoute(template: ExpertTemplate, anchor: string, trace: ReturnType<typeof routeTrace>, collapsed: string[], scope?: FocusScope, branches?: BranchOverrides, space?: BoardSpace) {
+  const links = routeLinks(template.edges);
+  const mask = focusBranches(anchor, trace, links, template.steps, scope, branches, collapsed);
+  const steps = template.steps.filter(step => mask.nodes.has(step.id));
+  const groups = template.groups.filter(group => mask.nodes.has(group.id));
+  const edges = template.edges.filter((_, i) => mask.edges.has(links[i].id));
+  const layout = layoutRoute({ ...template, steps, groups, edges }, collapsed, mask.controls, space);
+  const boxes = new Map(layout.map(box => [box.id, box]));
+  const selected = boxes.get(anchor)!;
+  const origin = focusOrigin(selected, selected.parent ? boxes.get(selected.parent) : undefined);
+  for (const box of layout) if (!box.parent) { box.x -= origin.x; box.y -= origin.y; }
+  return { edges, boxes, controls: mask.controls,
+    counts: new Map(groups.map(group => [group.id, steps.filter(step => step.parent === group.id).length])) };
 }
 
 export type RoutePlan = { blocks: { label?: string; mode?: 'repeat' | 'conditional'; iteration_set?: string; execution_mode?: 'parallel' | 'sequential';

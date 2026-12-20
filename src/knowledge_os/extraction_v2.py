@@ -24,6 +24,7 @@ from pathlib import Path
 import jsonschema
 
 from .core import ConflictError, NotFoundError, ValidationError, digest, frontmatter, json_text, load_yaml, utcnow
+from .extraction_structure import block_diff, identity_aligned, table_error
 from .entity_resolution import EntityResolver, mentioned, norm
 from .normalization import NormalizationError, ValueNormalizer, nfkc, parse_time, reference_date, timestamp
 from .values import validate_value
@@ -685,6 +686,7 @@ class ExtractionV2:
             if block["order"] in orders:
                 issues.append(_issue("BLOCK_INVALID", "error", f"阅读顺序 {block['order']} 重复", f"/blocks/{index}/order", block["id"]))
             orders.setdefault(block["order"], block["id"])
+        positions = set()
         pages = {page["number"] for page in message.get("pages") or []}
         for index, block in enumerate(blocks):
             path = f"/blocks/{index}"
@@ -704,6 +706,11 @@ class ExtractionV2:
                     issues.append(_issue("BLOCK_INVALID", "error", "table_cell 必须通过 table.table_id 指向 table 块", path + "/table", block["id"]))
                 elif parent is not None and parent != table["table_id"]:
                     issues.append(_issue("BLOCK_INVALID", "error", "table_cell 的 parent_id 必须等于 table.table_id", path + "/parent_id", block["id"]))
+                if table:
+                    position = table["table_id"], table["row"], table["col"]
+                    if position in positions:
+                        issues.append(_issue("BLOCK_INVALID", "error", "单元格坐标重复", path + "/table", block["id"]))
+                    positions.add(position)
             elif block.get("table"):
                 issues.append(_issue("BLOCK_INVALID", "error", "只有 table_cell 可以带 table", path + "/table", block["id"]))
             if block.get("time") and block["time"]["end_ms"] < block["time"]["start_ms"]:
@@ -712,39 +719,7 @@ class ExtractionV2:
                 issues.append(_issue("BLOCK_INVALID", "error", f"page {block['page']} 不在 pages 中", path + "/page", block["id"]))
         return issues
 
-    @staticmethod
-    def _diff(old_blocks, new_blocks):
-        def key(block):
-            return (hashlib.sha256(block["text"].encode()).hexdigest(), tuple(block.get("heading_path") or []), block["type"])
-        old_pool = {}
-        for block in old_blocks:
-            old_pool.setdefault(key(block), []).append(block)
-        unmatched_new, matched_old = [], set()
-        for block in sorted(new_blocks, key=lambda item: item["order"]):
-            candidates = [item for item in old_pool.get(key(block), []) if item["id"] not in matched_old]
-            if candidates:
-                matched_old.add(candidates[0]["id"])
-            else:
-                unmatched_new.append(block)
-        remaining_old = [block for block in sorted(old_blocks, key=lambda item: item["order"]) if block["id"] not in matched_old]
-        changed, added = [], []
-        by_id = {block["id"]: block for block in remaining_old}
-        used = set()
-        for block in unmatched_new:
-            partner = by_id.get(block["id"]) if block["id"] not in used and block["id"] in by_id and by_id[block["id"]]["type"] == block["type"] else None
-            if partner is None:
-                partner = next((item for item in remaining_old if item["id"] not in used and item["type"] == block["type"]
-                                and (item.get("heading_path") or []) == (block.get("heading_path") or [])
-                                and item.get("parent_id") == block.get("parent_id")
-                                and item.get("table", {}).get("row") == block.get("table", {}).get("row")
-                                and item.get("table", {}).get("col") == block.get("table", {}).get("col")), None)
-            if partner is not None:
-                used.add(partner["id"])
-                changed.append((partner["id"], block["id"]))
-            else:
-                added.append(block["id"])
-        removed = [block["id"] for block in remaining_old if block["id"] not in used]
-        return {"added": added, "removed": removed, "changed": changed, "unchanged_count": len(matched_old)}
+    _diff = staticmethod(block_diff)
 
     def register_source(self, message, actor):
         self.check_message(message, "source_document")
@@ -853,6 +828,11 @@ class ExtractionV2:
         text = blocks.get(anchor["block_id"])
         if text is None:
             return None, [_issue("ANCHOR_BLOCK_UNKNOWN", "error", f"块 {anchor['block_id']} 不在登记的来源快照中", path, None)]
+        if isinstance(text, dict):
+            score = text.get("recognition_confidence")
+            if score is not None and score < self.profile["acceptance"]["min_confidence"]:
+                return None, [_issue("RECOGNITION_UNRELIABLE", "error", "识别置信度过低，请重新识别该区域并登记新版本", path, anchor["block_id"])]
+            text = text["text"]
         limit = self.profile["limits"]["max_quote_chars"]
         if len(anchor["quote"]) > limit:
             return None, [_issue("LIMIT_EXCEEDED", "error", f"引文长度超过 {limit}", path + "/quote", anchor["block_id"])]
@@ -904,7 +884,9 @@ class ExtractionV2:
     # -- acceptance ----------------------------------------------------------
 
     def evaluate(self, submission, *, actor=None, propose=False):
+        from .extraction_runtime import validate_usage
         self.check_message(submission, "extraction_submission")
+        validate_usage(submission["run"])
         if propose != (submission["mode"] == "propose"):
             raise ValidationError("mode must be propose for submissions and precheck for prechecks")
         if propose and not str(submission.get("reason") or "").strip():
@@ -1072,7 +1054,7 @@ class ExtractionV2:
                 "warnings": list(self.registry.extraction_v2.get("warnings") or []),
                 "pending": pending}
 
-    def asset_preview(self, kind, document, samples=None, sample_text=None):
+    def asset_preview(self, kind, document, samples=None, sample_text=None, replay=False):
         """Strict validation, the resulting contract fragment, value trials and cue hits for a draft asset."""
         from .governance import ChangePlan
         result = {"kind": kind, "valid": False, "errors": [], "warnings": []}
@@ -1162,6 +1144,11 @@ class ExtractionV2:
                 blocks.append({"block_id": block["id"], "text": block["text"], "cues": cues})
             result["cue_preview"] = blocks
         result["valid"] = not result["errors"]
+        if replay and result["valid"]:
+            from .extraction_replay import replay as compare
+            if kind == "recipe":
+                concepts = sorted(set(concepts) | {m["concept"] for m in (current or {}).get("mappings", [])})
+            result["replay"] = compare(self, engine, concepts, kind)
         return result
 
 
@@ -1217,7 +1204,21 @@ class _Evaluation:
             return self._report("rejected")
         self.document = json.loads(row["document_json"])
         self.block_rows = json.loads(row["blocks_json"])
-        self.blocks = {block["id"]: block["text"] for block in self.block_rows}
+        return self.run_snapshot(self.scope, self.document, self.block_rows)
+
+    def run_snapshot(self, scope, document, blocks):
+        """Shared deterministic checks. Only run() can resolve a durable submission."""
+        submission = self.submission
+        self.scope, self.document, self.block_rows = scope, document, blocks
+        self.blocks = {block["id"]: block for block in self.block_rows}
+        self.known_labels = {}
+        for cid in self.scope["concepts"]:
+            labels = {}
+            for pred, entry in (self.engine.cards.get(cid, {}).get("properties") or {}).items():
+                terms = entry.get("terms") or {}
+                for name in [*(terms.get("pref") or {}).values(), *terms.get("alt", [])]:
+                    labels.setdefault(nfkc(name).strip().casefold(), set()).add(pred)
+            self.known_labels[cid] = labels
         limits = self.profile["limits"]
         if len(submission["instances"]) > limits["max_instances"]:
             self.top_issues.append(_issue("LIMIT_EXCEEDED", "error", f"实例数量超过契约上限 {limits['max_instances']}", "/instances"))
@@ -1324,11 +1325,20 @@ class _Evaluation:
         key_raw = None
         if identity.get("key"):
             anchors, issues = self.engine._anchors(identity["key"]["evidence"], path + "/identity/key/evidence", self.blocks)
+            if any(i["code"] == "RECOGNITION_UNRELIABLE" for i in issues):
+                record["issues"] += issues
+                record["outcome"] = "rejected"
+                return record
             if _errors(issues) or not self.engine._raw_in(identity["key"]["raw"], anchors, roles=None):
                 record["issues"] += [{**issue, "severity": "warning"} for issue in issues]
                 record["issues"].append(_issue("VALUE_NOT_IN_EVIDENCE", "warning", "身份编码缺少有效证据，已忽略", path + "/identity/key"))
             else:
                 record["issues"] += issues
+                if not identity_aligned(self.blocks, label_anchors, anchors):
+                    record["issues"].append(_issue("TABLE_EVIDENCE_MISMATCH", "error", "实例名称与编码不属于同一表格记录", path + "/identity/key"))
+                    record["outcome"] = "rejected"
+                    return record
+                record["key_evidence"] = anchors
                 key_raw = identity["key"]["raw"].strip()
                 record["anchors"] += anchors
         mentions, issues = self.engine._anchors(item.get("mentions") or [], path + "/mentions", self.blocks)
@@ -1432,6 +1442,18 @@ class _Evaluation:
         anchors, issues = engine._anchors(field["evidence"], path + "/evidence", self.blocks)
         result["issues"] += issues
         if _errors(issues):
+            return result
+        identity = record["label_evidence"] + record.get("key_evidence", [])
+        mismatch = table_error(self.blocks, anchors, identity, field["value"])
+        for anchor in anchors:
+            block = self.blocks[anchor["block_id"]]
+            if block.get("table") and anchor.get("role") in ("header", "label"):
+                name = re.sub(r"\s*\([^()]*\)$", "", nfkc(block["text"]).strip()).casefold()
+                owners = self.known_labels[record["concept"]].get(name)
+                if owners and predicate_id not in owners:
+                    mismatch = "表头在当前说明卡中指向其他属性，请核对字段归属"
+        if mismatch:
+            result["issues"].append(_issue("TABLE_EVIDENCE_MISMATCH", "error", mismatch, path + "/evidence"))
             return result
         result["anchors"] = anchors
         if not engine._raw_in(field["value"]["raw"], anchors):
@@ -1839,7 +1861,6 @@ class _Evaluation:
         """Assemble the canonical document and patch for an instance, validated exactly as publication will."""
         if record["outcome"] not in ("matched", "new"):
             return
-        from .compiler import Compiler
         from .governance import ChangePlan
         service = self.engine.service
         node = record.get("node")
@@ -1939,10 +1960,10 @@ class _Evaluation:
             operations = [{"op": "add", "path": "", "value": document}]
         validation_assertions = assertions_all
         if external.get("assertions_ref") and node:
-            validation_assertions = Compiler(service.config, self.registry, self.db, service.ledger)._assertions(
+            validation_assertions = self.compiler._assertions(
                 service.config.root / target_source, {"knowledge": {"assertions": assertions}, "external": external}) + new_assertions
         try:
-            Compiler(service.config, self.registry, self.db, service.ledger).validate(service.config.root / target_source, document, validation_assertions)
+            self.compiler.validate(service.config.root / target_source, document, validation_assertions)
         except ValidationError as exc:
             message = str(exc)
             code = "CONSTRAINT_VIOLATION" if "business constraint" in message else "OTHER"
@@ -1967,6 +1988,11 @@ class _Evaluation:
         self._rejected_relations[local_id] = message
 
     def _build_all(self):
+        from .compiler import Compiler
+        service = self.engine.service
+        self.compiler = Compiler(service.config, self.registry, self.db, service.ledger)
+        if len(self.instances) > 1:
+            self.compiler.prepare_validation_batch()
         ordered = sorted(self.instances.values(), key=lambda item: 0 if item["outcome"] == "new" else 1)
         for record in ordered:
             self._build(record)

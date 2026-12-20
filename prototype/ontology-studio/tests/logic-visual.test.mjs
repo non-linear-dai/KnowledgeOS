@@ -117,3 +117,8 @@ test('case comparisons show the asserted business fields and retain extra list r
   assert.deepEqual(visual.projectExpected(actual,{output:{duration:{value:'2.0'}}}),{output:{duration:{value:'2.0'}}});
   assert.deepEqual(visual.projectExpected([{verdict:'valid',internal:'a'},{verdict:'invalid'}],[{verdict:'valid'}]),[{verdict:'valid'},{verdict:'invalid'}]);
 });
+
+test('port captions abbreviate duration units and preserve custom identifiers', () => {
+  assert.deepEqual(['hour', 'minute', 'second', 'one', 'kWh', 'count_per_run'].map(visual.portUnit),
+    ['h', 'min', 's', '无量纲', 'kWh', 'count_per_run']);
+});

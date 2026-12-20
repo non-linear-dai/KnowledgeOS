@@ -546,6 +546,10 @@ def test_feedback_aggregates_signals_and_resolves_after_card_publication(service
     card = copy.deepcopy(next(item for item in service.extraction_v2_assets()["data"]["concepts"] if item["id"] == "equipment")["card"]["document"])
     card["card_version"] = "1.0.1"
     card["properties"]["rated_power"]["unit_aliases"] = {"千瓦特": "kW"}
+    replay = service.extraction_v2_asset_preview(kind="card", document=card, replay=True)["data"]["replay"]
+    # Recognizing the unit routes the field to its authoritative connector.
+    assert replay["totals"]["new_routes"] == 1 and replay["totals"]["gained"] == 0
+    assert replay["status"] == "compared" and replay["totals"]["lost"] == 0
     proposal = service.extraction_v2_asset_propose(kind="card", document=card, reason="反馈：补充单位写法", actor="author:test")["data"]
     service.review_changeset(id=proposal["id"], reviewer="reviewer:test", decision="approved")
     revision = service.apply_changeset(id=proposal["id"], publisher="publisher:test")["data"]["source_revision"]

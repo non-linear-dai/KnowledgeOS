@@ -205,3 +205,89 @@ def test_ontology_modeling_uses_a_server_issued_request_handle(stack):
     # Handles belong to the credential that requested them.
     other = tool(stack, "ontology_submit", {"request_id": issued["request_id"], "model_output": output, "reason": "x", "dry_run": True}, agent="observer")
     assert other["isError"] is True and "重新调用 ontology_request" in other["content"][0]["text"]
+
+
+def test_material_rehearsal_repair_and_governed_recipe(stack):
+    import base64
+    raw = (REPO / "evaluation/extraction/materials/ledger.csv").read_bytes()
+    args = {"filename": "ledger.csv", "content_base64": base64.b64encode(raw).decode()}
+    assert tool(stack, "extraction_sample", args, agent="observer")["isError"]
+    args["reuse_parse"] = True
+    brief = tool(stack, "extraction_sample", args)["structuredContent"]["data"]
+    assert brief["totals"]["instances"] == 2 and "source" not in brief
+    full = tool(stack, "extraction_sample", dict(args, detail=True))["structuredContent"]["data"]
+    assert brief["parse_cache"] == "stored" and full["parse_cache"] == "hit"
+    assert full["execution_plan"] == brief["execution_plan"]
+    assert full["recipe"] == brief["recipe"]
+    preview = tool(stack, "extraction_recipe", {"recipe": full["recipe"]})["structuredContent"]["data"]
+    assert preview["valid"] and not preview["exists"]
+    duplicate = tool(stack, "extraction_recipe", {"recipe": full["recipe"], "samples": [args, args],
+                                                 "dry_run": False, "reason": "重复样本应停止"})["structuredContent"]["data"]
+    assert not duplicate["valid"] and not duplicate["samples"][1]["usable"]
+    second = {"filename": "ledger.xlsx", "content_base64": base64.b64encode(
+        (REPO / "evaluation/extraction/materials/ledger.xlsx").read_bytes()).decode()}
+    assert not tool(stack, "my_changesets")["structuredContent"]["data"]["changesets"]
+    proposal = tool(stack, "extraction_recipe", {"recipe": full["recipe"], "samples": [args, second], "dry_run": False,
+                                                "reason": "已核对跨样本表头和取值"})["structuredContent"]["data"]
+    proposal = stack["service"].db.first("SELECT * FROM changeset WHERE id=?", (proposal["id"],))
+    assert proposal["risk"] == "high" and proposal["actor"] == "agent:modeler"
+    assert not (stack["service"].config.root / proposal["target_source"]).exists()
+    c = tool(stack, "extraction_contract", {"message": {"protocol_version": "knowledgeos.extraction.v2",
+             "message_type": "contract_request", "scope": {"concepts": ["equipment"]}}})["structuredContent"]["data"]
+    assert tool(stack, "extraction_register_source", {"message": full["source"]})["structuredContent"]["data"]["stored"]
+    sub = full["submission"]
+    sub["contract"] = {k: c[k] for k in ("contract_id", "registry_fingerprint")}
+    sub["instances"][0]["fields"][0]["evidence"][1]["start"] = 40
+    repaired = tool(stack, "extraction_repair", {"submission": sub})["structuredContent"]["data"]
+    assert repaired["repairs"] and not repaired["report"]["changesets"]
+    assert len(tool(stack, "my_changesets")["structuredContent"]["data"]["changesets"]) == 1
+
+def test_feedback_to_governed_card_over_http(stack):
+    from test_extraction_v2_service import worked_example
+    service = stack["service"]
+    _, _, msg = worked_example(service)
+    msg.update(mode="propose", reason="test")
+    result = service.extraction_v2_submit(msg, actor="agent:modeler")["data"]
+    change = result["changesets"][0]["id"]
+    service.review_changeset(id=change, reviewer="reviewer:test", decision="rejected", note="错列，请检查表头")
+    feedback = tool(stack, "extraction_feedback", {})["structuredContent"]["data"]
+    concept = next(s["concept"] for s in feedback["suggestions"] if s["kind"] == "review_boundary")
+    args = {"concept": concept}
+    preview = tool(stack, "extraction_optimize", args)["structuredContent"]["data"]
+    assert preview["replay"]["status"] == "compared" and preview["added"]
+    assert "proposal" not in preview
+    args.update(dry_run=False, base_revision=preview["base_revision"], reason="回放未发现丢失")
+    assert tool(stack, "extraction_optimize", args, agent="observer")["isError"]
+    out = tool(stack, "extraction_optimize", args)["structuredContent"]["data"]
+    row = service.db.first("SELECT * FROM changeset WHERE id=?", (out["proposal"]["id"],))
+    assert row["actor"] == "agent:modeler" and row["risk"] == "high" and row["status"] == "review_required"
+    assert not service.db.first("SELECT 1 FROM changeset WHERE id=? AND reviewed_by IS NOT NULL", (row["id"],))
+
+
+def test_candidate_reuse_is_private_versioned_and_stops_on_rejection(stack):
+    from test_extraction_v2_service import worked_example
+    service = stack["service"]
+    _, _, msg = worked_example(service)
+    msg.update(mode="propose", reason="test", instances=msg["instances"][:1], relations=[], rule_signals=[])
+    run = msg["run"]
+    run["skill"]["package_hash"] = "a" * 64
+    run["parser"]["settings_hash"] = "b" * 64
+    run["stages"] = [run["stages"][2]]
+    stage = run["stages"][0]
+    stage["model"]["version"] = "1"
+    stage["parameters_hash"] = "c" * 64
+    result = service.extraction_v2_submit(msg, actor="agent:modeler")["data"]
+    args = {k: msg[k] for k in ("source", "contract", "run")}
+    run["run_id"] = "second-run"
+    def reuse():
+        return tool(stack, "extraction_reuse", args)["structuredContent"]["data"]
+    hit = reuse()
+    assert hit["hit"] and hit["candidates"]["instances"] == msg["instances"]
+    assert not hit["report"]["changesets"] and hit["report"]["mode"] == "precheck"
+    assert not service.extraction_v2_reuse(args, "agent:other")["data"]["hit"]
+    stage["model"]["version"] = "2"
+    assert not reuse()["hit"]
+    stage["model"]["version"] = "1"
+    service.review_changeset(id=result["changesets"][0]["id"], reviewer="reviewer:test", decision="rejected")
+    assert reuse() == {"hit": False, "reason": "review_changed"}
+    assert service.db.first("SELECT COUNT(*) AS n FROM durable.extraction_submission")["n"] == 1

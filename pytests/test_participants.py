@@ -214,6 +214,13 @@ def test_account_and_agent_lifecycle_over_http(service):
         assert call(port, "POST", "/v1/auth/password", session, {"current": "bad", "new": "new password"})[0] == 401
         assert call(port, "POST", "/v1/auth/password", session, {"current": "correct horse", "new": "new password"})[0] == 200
         assert call(port, "POST", "/v1/auth/login", body={"username": "ricky", "password": "new password"})[0] == 200
+        # Both credentials follow the new role. The scoped one must not inherit read.
+        scoped = service.participants.issue("agent:researcher", label="Drafts", actor="user:ricky", scopes=["propose"])
+        service.participants.update("agent:researcher", {"roles": ["reader"]}, "user:ricky")
+        assert call(port, "GET", "/v1/session", agent_token)[1]["permissions"] == ["read"]
+        assert call(port, "GET", "/v1/session", scoped["token"])[0] == 403
+        assert call(port, "GET", "/v1/studio", scoped["token"])[0] == 403
+        assert call(port, "POST", "/v1/ontology/propose", agent_token, {})[0] == 403
         assert call(port, "POST", "/v1/participants/credentials/revoke", session, {"id": researcher["credentials"][0]["id"]})[0] == 200
         assert call(port, "GET", "/v1/session", agent_token)[0] == 401
         assert call(port, "POST", "/v1/auth/logout", session, {})[0] == 200

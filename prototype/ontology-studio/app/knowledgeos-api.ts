@@ -11,7 +11,21 @@ import {
 import { wireSnapshot, connectionFailure } from "./studio-contract";
 
 let sessionToken = "";
-export function setSessionToken(token: string) { sessionToken = token.trim(); }
+let sessionVersion = 0;
+export function setSessionToken(token: string) { sessionToken = token.trim(); sessionVersion++; }
+export const accessChanged = new EventTarget();
+
+/** A rejected operation may mean a revoked session, a role change or just a wrong current password.
+ * Let the product recheck /session, and ignore late responses from an earlier sign-in. */
+export async function sessionFetch(url: string, init: RequestInit) {
+  const version = sessionVersion;
+  const response = await fetch(url, { ...init, headers: { ...sessionAuthorization(), ...init.headers } });
+  if (version !== sessionVersion) throw new DOMException("会话已切换", "AbortError");
+  if (sessionToken && [401, 403].includes(response.status) && url !== API_ROOT + "/v1/session") {
+    accessChanged.dispatchEvent(new Event("recheck"));
+  }
+  return response;
+}
 /** Authorization header for sibling Studio proxies (the assistant gateway uses the same personal token). */
 export function sessionAuthorization(): Record<string, string> { return sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}; }
 export class ApiError extends Error {
@@ -24,7 +38,13 @@ export type UserSession = {
   /** Registered participants only; configured development tokens leave these empty. */
   kind?: "human" | "agent" | null; label?: string; owner?: string | null; credential_kind?: string | null; policy?: ApprovalPolicy;
 };
-export function loadSession() { return request<UserSession>("/v1/session"); }
+export async function loadSession(signal?: AbortSignal) {
+  const session = await request<UserSession>("/v1/session", { signal });
+  if (!session?.principal || !Array.isArray(session.permissions) || !session.permissions.includes("read")) {
+    throw new ApiError("当前账号没有工作区访问权限", 403);
+  }
+  return session;
+}
 
 export type SignIn = { token: string; expires_at: string | null; participant: { id: string; label: string } };
 export async function loadAuthStatus(signal?: AbortSignal) {
@@ -204,11 +224,11 @@ function mapChangeSet(value: unknown, definitions: OntologyDefinition[]): Change
 }
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_ROOT}${path}`, {
+  const response = await sessionFetch(`${API_ROOT}${path}`, {
     ...init,
     cache: "no-store",
     signal: init?.signal ?? AbortSignal.timeout(30_000),
-    headers: { Accept: "application/json", ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}), ...(init?.body ? { "Content-Type": "application/json" } : {}), ...init?.headers },
+    headers: { Accept: "application/json", ...(init?.body ? { "Content-Type": "application/json" } : {}), ...init?.headers },
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new ApiError(string(record(payload).error, `KnowledgeOS API 请求失败（${response.status}）`), response.status, string(record(payload).code));

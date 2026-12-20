@@ -1,0 +1,555 @@
+/* The three canvases share selection, navigation and action affordances. */
+.card-stepper, .card-stepper button, .board-actions, .board-actions button, .card-actions, .card-actions button {
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.card-stepper, .card-actions { gap: 2px; font-size: 12px; color: var(--muted-foreground); }
+.card-stepper span { min-width: 38px; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.card-stepper button, .card-actions button { min-width: 28px; min-height: 28px; border-radius: 6px; gap: 4px; }
+.card-stepper button:disabled { opacity: .32; }
+.card-stepper svg, .card-actions svg, .board-actions svg { width: 16px; height: 16px; flex-shrink: 0; }
+.card-stepper button:enabled:hover, .board-actions button:hover, .card-actions button:hover { background: var(--accent); color: var(--primary); }
+.board-actions { position: absolute; right: 16px; top: 16px; z-index: 6; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); box-shadow: var(--shadow-panel); }
+.board-actions button { gap: 6px; padding: 0 10px; min-height: 32px; border-radius: 7px; font-size: 13px; }
+.board-actions button[aria-pressed=true] { background: var(--accent); color: var(--primary); }
+.react-flow__controls { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.react-flow__controls button { color: var(--muted-foreground); }
+@media (pointer: coarse) {
+  .card-stepper button, .board-actions button { min-width: 38px; min-height: 38px; }
+}
+
+.route-board, .ontology-board { background: var(--background); }
+.stage-card, .studio-node {
+  position: relative; width: 100%; height: 100%; background: var(--card); border: 1px solid var(--border); border-radius: 7px;
+}
+.stage-card { padding: 9px 13px; }
+.stage-card[data-group=true] { background: color-mix(in srgb, var(--accent) 62%, var(--card)); border: 1px solid color-mix(in srgb, var(--brand-blue) 40%, var(--border)); border-radius: 8px; box-shadow: none; }
+[data-theme=dark] .stage-card[data-inactive=true] { opacity: .6; }
+.stage-card[data-selected=true], .studio-node-selected, .react-flow__node:focus-visible .stage-card {
+  border-color: var(--brand-blue); box-shadow: var(--selected-bar);
+}
+.stage-card header, .stage-card footer, .stage-card header button, .stage-badges { display: flex; align-items: center; gap: 7px; }
+.stage-card header button { font-size: 12px; color: var(--accent-foreground); gap: 3px; min-height: 30px; }
+.stage-card header button:hover { color: var(--primary); }
+.stage-card header svg { width: 17px; height: 17px; }
+.stage-symbol { display: grid; place-items: center; height: 30px; width: 30px; background: var(--accent); color: var(--primary); border-radius: 6px; flex-shrink: 0; }
+.stage-card[data-group=true] .stage-symbol { background: var(--accent); }
+.stage-card input { min-width: 0; flex: 1; padding: 2px; border-radius: 4px; font-size: 16px; font-weight: 600; text-overflow: ellipsis; }
+.stage-card input:enabled:read-write:is(:focus,:hover) { background: var(--muted); }
+.stage-card p, .stage-badges > span { font-size: 13px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-card p { margin: 4px 0 0; }
+.stage-card footer { justify-content: space-between; position: absolute; left: 14px; right: 12px; bottom: 5px; min-height: 34px; }
+.stage-card[data-group=false] footer { border-top: 1px solid var(--border); padding-top: 6px; }
+.stage-badges { min-width: 0; gap: 5px; }
+.stage-badges > span { padding: 3px 5px; font-size: 12px; border-radius: 5px; background: var(--muted); }
+.stage-badges .stage-condition { color: var(--violet); background: var(--violet-bg); }
+.stage-badges .stage-result { color: var(--success-text); background: var(--success-bg); }
+.stage-card .card-actions button:first-child { color: var(--primary); }
+.stage-card .card-actions button:hover { background: var(--accent); }
+
+.column-heading {
+  position: absolute; width: 248px; height: 38px; padding: 0 8px;
+  display: flex; align-items: center; gap: 9px; color: var(--foreground); font-size: 15px; font-weight: 600;
+  border-radius: 6px; pointer-events: auto;
+}
+.column-heading i { width: 10px; height: 10px; border-radius: 3px; background: var(--kind-color); }
+.column-heading span {
+  padding: 2px 8px; background: color-mix(in srgb, var(--kind-color) 10%, var(--card)); border-radius: 7px;
+  color: var(--kind-color); font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.column-heading svg { margin-left: auto; color: var(--muted-foreground); }
+.column-heading:hover { background: var(--card); color: var(--kind-color); box-shadow: var(--shadow-panel); }
+.studio-node {
+  width: 248px; height: 160px; padding: 13px 15px 9px; display: flex; flex-direction: column;
+  border-color: var(--border); cursor: grab; transition: box-shadow .16s, border-color .16s;
+}
+.studio-node:active { cursor: grabbing; }
+.studio-node:hover { border-color: var(--kind-color); box-shadow: var(--selected-bar); }
+.studio-node-selected { outline: 0; border-color: var(--brand-blue); }
+.studio-node[data-linked=true]:not(.studio-node-selected) { border-color: color-mix(in srgb, var(--brand-blue) 40%, var(--border)); }
+.studio-node header, .studio-node footer { display: flex; align-items: center; gap: 7px; font-size: 12px; }
+.studio-node header { color: var(--kind-color); font-weight: 550; }
+.studio-node header span {
+  display: grid; place-items: center; width: 25px; height: 25px; border-radius: 7px;
+  background: color-mix(in srgb, var(--kind-color) 10%, var(--card));
+}
+.studio-node header svg { color: var(--wire); }
+.studio-node small { display: flex; align-items: center; gap: 5px; margin-left: auto; color: var(--muted-foreground); font-size: 12px; font-weight: 400; }
+.studio-node small::before { content: ""; display: block; height: 6px; width: 6px; border-radius: 50%; background: var(--wire); }
+.studio-node small[data-status=active]::before { background: var(--positive); }
+.studio-node small[data-status=draft]::before { background: var(--warning); }
+.studio-node h3, .studio-node footer > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio-node h3 { font-size: 16px; margin: 8px 0 4px; font-weight: 600; line-height: 22px; }
+.studio-node p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 13px; line-height: 19px; color: var(--muted-foreground); }
+.studio-node footer { border-top: 1px solid var(--border); margin-top: auto; padding-top: 5px; justify-content: space-between; color: var(--muted-foreground); }
+.studio-node[data-linked=true] footer > span { color: var(--primary); }
+.studio-node .card-actions button:last-child { padding-inline: 5px; color: var(--primary); }
+.board-actions.link-options { position: static; padding: 4px; gap: 0; }
+.link-options span { padding: 0 10px; border-left: 1px solid var(--border); margin-left: 4px; font-size: 12px; color: var(--muted-foreground); }
+@media(max-width: 700px) {
+  .link-options span { display: none; }
+}
+.ontology-board .canvas-focus-banner { white-space: nowrap; }
+.ontology-board .canvas-focus-banner strong { text-overflow: ellipsis; overflow: hidden; }
+.ontology-board[data-relationship-focus=true] {
+  & .studio-node { --overview-size: 31px; border-radius: 10px; }
+  & .studio-node h3 { font-size: 18px; }
+  & .studio-node-selected { border-color: var(--brand-blue); box-shadow: inset 0 0 0 2px var(--brand-blue); }
+  & .react-flow__node.relationship-muted .studio-node {
+    color: var(--muted-foreground); background: var(--muted); border-color: var(--border);
+    box-shadow: none;
+    & header, & footer > span { color: var(--muted-foreground); }
+  }
+  & .react-flow__node.relationship-neighbor .studio-node {
+    border-color: var(--brand-blue); box-shadow: inset 0 0 0 1px var(--brand-blue);
+  }
+  & .react-flow__node.relationship-origin .studio-node {
+    background: var(--accent); border-color: var(--brand-blue);
+    box-shadow: inset 0 0 0 2px var(--brand-blue);
+  }
+  & .react-flow__node:is(.relationship-origin, .relationship-neighbor) .studio-node-selected {
+    border-inline-start: 1px solid var(--brand-blue);
+    box-shadow: inset 6px 0 var(--brand-blue), inset 0 0 0 2px var(--brand-blue);
+  }
+  &:has(.board-navigator[data-small=true]) .studio-node { --overview-size: 36px; }
+  &:has(.board-navigator[data-summary=true]) .studio-node {
+    padding: 17px 16px;
+    & header { font-size: 19px; line-height: 32px; gap: 9px; }
+    & header span { width: 34px; height: 34px; font-size: 18px; }
+    & header svg, & small, & p, & footer > span { display: none; }
+    & h3 {
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+      margin: auto 0; font-size: 26px; line-height: 1.24; white-space: normal; overflow-wrap: anywhere;
+    }
+    & footer { position: absolute; inset: 14px 12px auto auto; border: 0; padding: 0; }
+    & .card-actions { opacity: 0; pointer-events: none; }
+    &:is(:hover, :focus-within) header { visibility: hidden; }
+    &:is(:hover, :focus-within) header span { visibility: visible; }
+    &:is(:hover, :focus-within) .card-actions { opacity: 1; pointer-events: auto; }
+    & .card-actions button { min-width: 36px; min-height: 38px; font-size: 17px; }
+    & .card-actions svg { width: 22px; height: 22px; }
+  }
+}
+.studio-workspace[data-stacked-inspector=true] {
+  --detail-share: 48%;
+  &:has(.ontology-board[data-relationship-focus=true]) { --detail-share: min(48%, max(290px, 40%)); }
+  & > main { bottom: var(--detail-share); }
+  & > .canvas-inspector-panel { inset: calc(100% - var(--detail-share)) 10px 10px; width: auto; max-width: none; }
+}
+
+/* A second copy of the object name in the tabs crowds out previous / next. */
+:is(.canvas-inspector-panel, .template-inspector) .panel-tabs button { white-space: nowrap; padding-inline: 8px; }
+:is(.canvas-inspector-panel, .template-inspector) .panel-tabs small { display: none; }
+@media(max-width: 420px) {
+  .canvas-inspector-panel .card-stepper span { display: none; }
+  :is(.canvas-inspector-panel, .template-inspector) .panel-tabs button { padding-inline: 5px; }
+}
+
+.route-selection, .board-jump {
+  left: 50%; right: auto; top: auto; bottom: 18px;
+  transform: translateX(-50%); max-width: calc(100% - 116px);
+}
+.route-selection > span { font: 12px var(--font-mono); color: var(--muted-foreground); padding-inline: 8px; white-space: nowrap; }
+.route-selection button { white-space: nowrap; }
+@media (max-width: 950px) {
+  .route-selection { left: 74px; transform: none; max-width: calc(100% - 84px); gap: 0; }
+  .route-selection > span { display: none; }
+  .route-selection button { padding: 0 7px; }
+}
+@media (max-width: 400px) { .route-selection button:not([aria-label]) svg { display: none; } }
+.board-jump select { min-width: 0; width: 190px; font-size: 13px; font-weight: 500; padding: 6px; cursor: pointer; text-overflow: ellipsis; }
+.board-jump button { color: var(--primary); }
+.board-jump button:disabled { color: var(--wire); background: var(--card); }
+.business-board .board-jump { top: 16px; bottom: auto; }
+@media(max-width: 700px) {
+  .board-jump { left: 74px; transform: none; max-width: calc(100% - 90px); }
+}
+/* A selected stage must stay underneath its own interactive child cards. */
+.route-board .react-flow__node-stage:has(> .stage-card[data-group=true]) { z-index: 0 !important; }
+
+/* The inset hit area stays large when the 6px connector is hidden. */
+.react-flow :is(.stage-card, .logic-board-port) .react-flow__handle {
+  width: 16px; height: 16px; background: transparent; border: 0; border-radius: 0;
+  display: grid; place-items: center; opacity: 0;
+}
+.react-flow :is(.stage-card, .logic-board-port) .react-flow__handle::after {
+  content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--upstream); outline: 2px solid var(--card);
+}
+.react-flow :is(.stage-card, .logic-board-port) .react-flow__handle-right::after { background: var(--brand-blue); }
+.react-flow :is(.stage-card, .logic-board-port) .react-flow__handle.valid::after { background: var(--positive); }
+.react-flow__node:is(:hover, :focus-within, .selected) .react-flow__handle.connectable,
+.react-flow:has(.react-flow__connection) .react-flow__handle.connectable { opacity: 1; }
+@media (pointer: coarse) {
+  .react-flow :is(.stage-card, .logic-board-port) .react-flow__handle.connectable { opacity: 1; }
+}
+
+.stage-card header::before, .logic-board-card-title::before {
+  content: ""; width: 4px; height: 18px; flex-shrink: 0; background: var(--wire); border-radius: 1px;
+}
+.stage-card[data-tested=true][data-inactive=false] header::before { background: var(--positive); }
+.stage-card[data-selected=true] header::before, .logic-board-card[data-selected=true] .logic-board-card-title::before { visibility: hidden; }
+.stage-card[data-group=false] .stage-symbol { display: none; }
+.stage-card[data-group=false] input { font-size: 15px; }
+.stage-card[data-group=false] p, .stage-key { line-height: 21px; font-size: 12px; color: var(--secondary-foreground); }
+.stage-card p > span, .stage-key > span { display: inline-block; width: 67px; color: var(--muted-foreground); letter-spacing: .05em; }
+.stage-key { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage-card[data-inactive=true] .stage-result { color: var(--muted-foreground); background: var(--muted); }
+.stage-card .card-actions button { min-width: 26px; }
+.stage-card .card-actions { gap: 0; }
+.stage-card[data-expanded=true] header::before { display: none; }
+.logic-board-card-title::before { align-self: center; }
+.logic-board-card-title { gap: 7px; padding: 12px 12px 7px; }
+.logic-board-card-title strong { font-size: 15px; }
+.react-flow, .business-board-canvas { --xy-background-color: var(--background); }
+.react-flow .react-flow__controls { color: var(--foreground); background: var(--card); border-radius: 6px; }
+.react-flow__controls button svg { fill: currentColor; }
+.react-flow__edge-path { stroke-linejoin: round; }
+.react-flow__panel.board-navigator {
+  left: 50px; bottom: 0; z-index: 6; display: flex; align-items: center; background: var(--card);
+  border: 1px solid var(--border); padding: 2px; border-radius: 6px;
+}
+.board-navigator button {
+  display: grid; place-items: center; width: 34px; height: 32px; font-family: var(--font-mono);
+  font-size: 12px; border-radius: 4px; color: var(--secondary-foreground);
+}
+.board-navigator button + button { width: 51px; }
+.board-navigator button:hover, .board-navigator button[aria-pressed=true] { color: var(--primary); background: var(--accent); }
+.board-navigator .board-focus {
+  display: flex; justify-content: center; gap: 5px; width: 124px; margin-left: 3px;
+  font: 500 13px var(--font-sans); white-space: nowrap; color: var(--primary); cursor: pointer;
+}
+.board-focus kbd { font: 11px var(--font-mono); border: 1px solid var(--border-strong); padding: 1px 4px; border-radius: 3px; }
+.board-navigator .board-focus[aria-pressed=true] { background: var(--primary); color: var(--primary-foreground); }
+.board-focus[aria-pressed=true] kbd { border-color: currentColor; }
+@media (max-width: 600px) {
+  .board-navigator .board-focus { width: 98px; }
+  .board-focus kbd { display: none; }
+}
+/* Keep the focus toggle in place as the branch controls open above it. */
+.board-navigator .focus-scope {
+  position: absolute; bottom: calc(100% + 7px); left: -1px; display: flex; align-items: center;
+  gap: 5px; padding: 3px; border: 1px solid var(--border); border-radius: 7px;
+  background: var(--card); box-shadow: var(--shadow-float); white-space: nowrap;
+}
+.focus-direction, .focus-depth { display: flex; align-items: center; }
+.focus-direction { gap: 2px; }
+.board-navigator .focus-direction button {
+  display: flex; justify-content: center; gap: 3px; width: 61px; font: 500 13px var(--font-sans);
+}
+.focus-direction button[data-direction=upstream] { --branch: var(--upstream); }
+.focus-direction button[data-direction=downstream] { --branch: var(--primary); }
+.board-navigator .focus-direction button[aria-pressed=true] {
+  color: var(--card); background: var(--branch, var(--foreground));
+  & span { color: inherit; }
+}
+.focus-direction span { color: var(--branch); }
+.focus-depth { border-left: 1px solid var(--border); padding-left: 4px; }
+.board-navigator .focus-depth button { width: 30px; }
+.focus-depth select {
+  background: var(--card); color: var(--foreground); width: 79px; height: 32px; font-size: 13px;
+  font-variant-numeric: tabular-nums; text-align: center; border-radius: 4px; cursor: pointer;
+}
+.focus-scope button:not(:disabled) { cursor: pointer; }
+.focus-scope button:disabled { opacity: .4; background: none; cursor: default; }
+.focus-depth select:disabled { cursor: default; color: var(--muted-foreground); }
+.focus-scope :focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.react-flow:has(.focus-scope) .react-flow__panel.react-flow__minimap { translate: 0 -46px; }
+@media (max-width: 450px) {
+  .board-navigator .focus-direction button { width: 44px; font-size: 12px; }
+  .focus-direction span { display: none; }
+  .board-navigator .focus-depth button { width: 27px; }
+  .focus-depth select { width: 70px; font-size: 12px; }
+  .board-navigator .focus-scope { gap: 2px; }
+  .focus-depth { padding-left: 2px; }
+}
+@media (max-width: 350px) {
+  .board-navigator .focus-scope { left: -12px; }
+  .board-navigator .focus-direction button { width: 39px; }
+  .board-navigator .focus-depth button { width: 24px; }
+  .focus-depth select { width: 65px; }
+}
+/* Share one bottom row whenever the reduced canvas fits both controls. */
+@container diagram (min-width: 995px) and (max-width: 1260px) {
+  #template-workspace:has(> .template-inspector:not([hidden])) .board-jump {
+    left: auto; right: 16px; transform: none;
+  }
+}
+@container diagram (min-width: 851px) and (max-width: 994px) {
+  #template-workspace:has(> .template-inspector:not([hidden])) .route-board:has(.board-focus) {
+    & .board-navigator { bottom: 56px; }
+    & .react-flow__panel.react-flow__minimap { bottom: 100px; }
+  }
+}
+.react-flow__panel.react-flow__minimap {
+  left: 50px; bottom: 45px; overflow: hidden; z-index: 7; border: 1px solid var(--border-strong); border-radius: 6px; box-shadow: var(--shadow-float);
+}
+.react-flow__panel.react-flow__minimap svg { width: 165px; height: 108px; }
+.react-flow__panel.board-links-panel { left: 150px; }
+.board-navigator .align-selection {
+  display: flex; justify-content: center; gap: 4px; width: 70px; background: var(--accent); color: var(--primary);
+}
+.ontology-board:has(.align-selection) .board-links-panel { left: 220px; }
+@media (max-width: 460px) {
+  .ontology-board:has(.align-selection) .board-links-panel { left: 50px; bottom: 45px; }
+  .ontology-board:has(.align-selection) .react-flow__panel.react-flow__minimap { bottom: 92px; }
+}
+@media (max-width: 950px) {
+  .route-board .board-navigator, .business-board .board-navigator { bottom: 56px; }
+  .route-board .react-flow__panel.react-flow__minimap, .business-board .react-flow__panel.react-flow__minimap { bottom: 100px; }
+  .business-board .business-board-bottom-note { display: none; }
+}
+
+/* Switch to large labels without moving the connection points or remeasuring nodes. */
+.react-flow:has(.board-navigator[data-overview=true]) .react-flow__node:not(:has(input:focus, button:focus:not(.branch-toggle))) {
+  & :is(.stage-card[data-expanded=false], .studio-node, .logic-board-card) {
+    & > :not(.react-flow__handle) { visibility: hidden; }
+    &::after {
+      content: attr(data-title); position: absolute; inset: 0; display: grid; place-items: center;
+      font-size: var(--overview-size, 25px); font-weight: 600; line-height: 1.25; text-align: center; padding: 10px 16px;
+      overflow: hidden; overflow-wrap: anywhere; pointer-events: none;
+    }
+    &::before {
+      content: ""; position: absolute; top: 12px; left: 10px; width: 6px; height: 24px;
+      background: var(--kind-color, var(--wire)); border-radius: 2px;
+    }
+    &[data-tested=true][data-inactive=false]::before, &[data-status=active]::before, &[data-status=complete]::before { background: var(--positive); }
+    &[data-status=draft]::before, &[data-status=check]::before { background: var(--warning); }
+    &[data-selected=true]::before, &.studio-node-selected::before { background: var(--brand-blue); }
+  }
+  & .stage-card[data-expanded=true] { & p, & footer { visibility: hidden; } }
+}
+
+.edge-inspector { width: min(320px, calc(100vw - 24px)); padding: 6px; box-shadow: var(--shadow-float); }
+.edge-inspector :is(header, button) { display: flex; align-items: center; gap: 10px; }
+.edge-inspector header { padding-inline: 10px 0; font-size: 13px; border-bottom: 1px solid var(--border); }
+.edge-inspector strong { flex: 1; font-weight: 500; overflow-wrap: anywhere; text-align: left; }
+.edge-inspector svg { width: 16px; height: 16px; flex-shrink: 0; }
+.edge-inspector button { min-height: 36px; padding: 6px 10px; border-radius: 4px; font-size: 14px; }
+.edge-inspector > button { width: 100%; min-height: 42px; }
+.edge-inspector button span { color: var(--muted-foreground); font-size: 12px; flex-shrink: 0; }
+.edge-inspector button:hover { color: var(--primary); background: var(--accent); }
+.edge-inspector .edge-remove { color: var(--destructive); }
+.edge-inspector .edge-remove:hover { color: var(--destructive); background: var(--danger-bg); }
+.flow-warning .react-flow__edge-path { stroke-dasharray: 5 5; }
+.logic-board-card[data-status=complete] .logic-board-card-title::before { background: var(--positive); }
+.logic-board-card[data-status=check] .logic-board-card-title::before { background: var(--warning); }
+.logic-board-card[data-status=check] .logic-board-node-status { color: var(--warning-text); border-color: var(--warning); }
+
+/* Keep the React Flow surface and inspector disjoint, including during zoom. */
+#template-workspace, .logic-layout > .logic-detail { container: diagram / inline-size; }
+#template-workspace > .template-inspector:not([hidden]) {
+  position: relative; inset: auto; margin: 14px 14px 14px 0; width: 360px; flex-shrink: 0;
+}
+.logic-detail[data-panel-open=false] .business-board:has(> .business-board-inspector) {
+  --inspector-width: 355px;
+  --panel-room: calc(var(--inspector-width) + 14px);
+  & > .business-board-canvas { margin-right: var(--panel-room); }
+  & > .business-board-inspector { inset: 14px 14px 14px auto; width: var(--inspector-width); box-shadow: var(--shadow-float); }
+  & > .board-jump { left: calc((100% - var(--panel-room)) / 2 + 24px); }
+  & > .business-board-toolbar { right: calc(var(--panel-room) + 14px); }
+  & .business-board-bottom-note { display: none; }
+}
+.logic-detail[data-panel-open=false] .business-board:has(> .business-board-inspector[data-wide=true]) {
+  --inspector-width: min(810px, 49cqw);
+}
+[data-theme=dark] .react-flow__node.flow-muted:not(:hover, :focus-within) :is(.stage-card, .logic-board-card) { opacity: .48; }
+:root { --upstream: #20385f; --wire-muted: #cfdaea; }
+:root[data-theme=dark] { --upstream: #c2aaff; --wire-muted: #303d50; }
+.flow-upstream { --flow-direction: var(--upstream); }
+.flow-downstream { --flow-direction: var(--brand-blue); }
+:is(.flow-upstream, .flow-downstream) :is(.stage-card, .logic-board-card) {
+  border-color: color-mix(in srgb, var(--flow-direction) 56%, var(--border));
+}
+.flow-neighbor :is(.stage-card, .logic-board-card) {
+  border-color: var(--flow-direction); box-shadow: inset 3px 0 var(--flow-direction);
+}
+.flow-neighbor :is(.stage-card[data-tested=false] header, .logic-board-card:not([data-status]) .logic-board-card-title)::before {
+  background: var(--flow-direction);
+}
+.board-neighbors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0 0 16px; }
+.board-neighbors > div {
+  min-width: 0; display: flex; flex-direction: column; padding: 6px 9px; border-radius: 5px;
+  background: var(--surface-sunken); border: 1px solid var(--border);
+}
+.board-neighbors > div[data-direction=upstream] { --flow-direction: var(--upstream); }
+.board-neighbors > div[data-direction=downstream] { --flow-direction: var(--primary); }
+.board-neighbors > div[data-empty=true] { --flow-direction: var(--muted-foreground); }
+.board-neighbors > div:not([data-empty=true]):is(:hover,:focus-within) { border-color: var(--flow-direction); }
+.board-neighbors span { font-size: 12px; color: var(--flow-direction); font-weight: 500; }
+.board-neighbors :is(button, select, small) {
+  display: block; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; text-align: left;
+  width: 100%; padding: 0; min-height: 24px; color: var(--foreground); font-size: 13px; background: transparent;
+}
+.board-neighbors :is(button, select) { cursor: pointer; }
+.board-neighbors small { color: var(--muted-foreground); }
+.board-neighbors > div:has(button) { position: relative; }
+.board-neighbors button::after { position: absolute; inset: 0; content: ""; }
+
+@container diagram (max-width: 850px) {
+  #template-workspace > section, #template-workspace > .template-inspector, .business-board, .canvas-dock {
+    --canvas-share: max(50%, min(360px, 60%));
+  }
+  #template-workspace:has(> .template-inspector:not([hidden])) > section { height: var(--canvas-share); }
+  #template-workspace > .template-inspector:not([hidden]),
+  .logic-detail[data-panel-open=false] .business-board:has(> .business-board-inspector) > .business-board-inspector {
+    position: absolute; inset: var(--canvas-share) 10px 10px 10px; width: auto; max-width: none; margin: 0; padding: 0;
+  }
+  .logic-detail[data-panel-open=false] .business-board:has(> .business-board-inspector) {
+    --panel-room: 0px;
+    & > .business-board-canvas { flex: none; height: var(--canvas-share); }
+    & > .business-board-inspector { padding: 12px; }
+    & > .board-jump { top: 10px; left: 70px; transform: none; max-width: calc(100% - 84px); }
+    & > .business-board-toolbar { bottom: calc(100% - var(--canvas-share) + 8px); right: 10px; padding: 3px; }
+  }
+  #template-workspace:has(> .template-inspector:not([hidden])) > .canvas-dock,
+  .logic-detail:has(.business-board-inspector) > .canvas-dock { max-height: calc(var(--canvas-share) - 24px); }
+  :is(#template-workspace:has(> .template-inspector:not([hidden])), .business-board:has(> .business-board-inspector)) {
+    & .react-flow__controls { display: flex; flex-direction: row; left: 55px; bottom: 0; margin-bottom: 9px; }
+    & .react-flow__controls button { width: 32px; height: 32px; }
+    & .board-navigator { bottom: 42px; left: 55px; }
+    & .react-flow__panel.react-flow__minimap { left: 55px; bottom: 87px; }
+    & .board-neighbors { margin-bottom: 10px; }
+  }
+  #template-workspace:has(> .template-inspector:not([hidden])) :is(.board-jump,.route-selection) { display: none; }
+  .business-board-inspector > header .card-stepper { display: flex; }
+  .business-board-inspector > header > div:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+}
+@container diagram (max-width: 540px) {
+  .logic-detail[data-panel-open=false] .business-board:has(> .business-board-inspector) > .business-board-toolbar button svg { display: none; }
+}
+
+.react-flow:has(.board-navigator[data-small=true]) .react-flow__node .logic-board-card { --overview-size: 46px; }
+.react-flow:has(.board-navigator[data-small=true]) .react-flow__node .stage-card[data-expanded=false] { --overview-size: 38px; }
+.react-flow__node.selected :is(.logic-board-card, .stage-card) {
+  box-shadow: var(--selected-bar);
+}
+
+/* The sidebar and compact layout can change in consecutive resize frames. */
+.logic-detail .business-board-canvas { min-width: min(240px, 100%); min-height: min(160px, 100%); }
+
+/* At intermediate zoom, reuse the title area for a larger label. The
+   measured fields and ports stay in position across zoom thresholds. */
+[data-theme=dark] .business-board .react-flow:has(.board-navigator[data-compact=true]) .logic-board-card {
+  & .logic-board-card-title strong, & .logic-card-grip, & > p { opacity: 0; }
+  & .logic-board-card-title > span { transform: scale(1.2); transform-origin: top left; }
+  & .logic-board-card-title small { transform: translateX(10px) scale(1.32); transform-origin: left; }
+  & .logic-board-card-title::before { visibility: hidden; }
+  &::after {
+    content: attr(data-title); pointer-events: none; position: absolute; left: 14px; right: 12px; top: 51px;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    overflow: hidden; overflow-wrap: anywhere; font-size: 22px; font-weight: 600; line-height: 1.2;
+  }
+  & .logic-port-heading { font-size: 16px; line-height: 19.2px; }
+}
+.route-board:has(.board-navigator[data-compact=true]) .stage-card[data-group=false] {
+  & input { font-size: 18px; line-height: 24px; }
+  & p, & .stage-key { font-size: 15px; }
+  & .stage-badges > span { font-size: 14px; padding-block: 1px; }
+  & p > span, & .stage-key > span { width: 72px; }
+}
+
+/* The top corners are clear of data handles and route arrows. */
+.react-flow__node .branch-toggle {
+  position: absolute; bottom: calc(100% + 3px); z-index: 3; height: 26px;
+  display: flex; align-items: center; justify-content: center; gap: 3px; padding: 0 7px;
+  font: 500 12px var(--font-sans); white-space: nowrap; color: var(--branch);
+  cursor: pointer;
+  background: var(--card); border: 1px solid color-mix(in srgb, var(--branch) 38%, var(--border)); border-radius: 6px;
+}
+.branch-toggle[data-direction=upstream] { --branch: var(--upstream); left: 0; transform-origin: bottom left; }
+.branch-toggle[data-direction=downstream] { --branch: var(--primary); right: 0; transform-origin: bottom right; }
+.branch-toggle strong { font: 600 12px var(--font-mono); }
+.react-flow__node .branch-toggle[aria-expanded=false],
+.react-flow__node .branch-toggle:hover {
+  background: color-mix(in srgb, var(--branch) 10%, var(--card)); border-color: var(--branch);
+}
+.react-flow__node .branch-toggle:focus-visible { outline: 2px solid var(--branch); outline-offset: 2px; }
+.react-flow__node .branch-toggle[data-compact=true] {
+  bottom: calc(100% - 12px); height: 21px; min-width: 23px; padding-inline: 3px; gap: 0; border-radius: 5px;
+}
+
+
+/* Let the group remain visible behind white operation cards. The title
+   and border carry selection so the fields keep their reading contrast. */
+:root:not([data-theme=dark]) {
+  & :is(.logic-board-card, .stage-card[data-expanded=false]) {
+    --muted-foreground: var(--node-caption);
+    --muted: #edf3fc;
+    --border: #d5e1f0;
+    color: var(--node-text);
+    background: var(--node-fill);
+    border-color: #a6bbd8;
+    border-radius: 11px;
+    box-shadow: none;
+
+    & .logic-board-card-title > span, & .stage-symbol {
+      display: grid; background: #dfebff; color: var(--primary);
+    }
+    & .logic-board-card-title::before, & header::before { display: none; }
+    & .logic-card-grip { color: #768cac; }
+    & .logic-board-port { font-size: 16px; line-height: 1.35; text-align: left; padding-block: 4px; min-height: 30px; }
+    & .logic-board-port small { font-size: 14px; }
+    & .logic-port-heading { font-size: 14px; font-weight: 600; line-height: 20px; padding-block: 3px; }
+    & .logic-board-card-title { padding: 10px 12px 6px; margin-bottom: 7px; }
+    & .logic-board-card-title strong { font-size: 18px; line-height: 1.3; }
+    & .logic-board-card-title small { font-size: 14px; margin-bottom: 1px; }
+    & > p { font-size: 14px; }
+    & .stage-condition { color: var(--accent-foreground); background: #dfebff; }
+    & input { color: inherit; }
+    &:hover { border-color: var(--primary); }
+    &[data-selected=true] {
+      --muted-foreground: var(--node-selected-caption);
+      --muted: #dceaff;
+      --border: #bdd3f7;
+      background: var(--node-selected);
+      border-color: var(--primary);
+      box-shadow: inset 0 0 0 1px var(--primary);
+      & :is(.logic-board-card-title, header) {
+        background: var(--primary); color: white; border-radius: 9px 9px 0 0;
+      }
+      & .logic-board-card-title small, & .logic-card-grip, & header button { color: white; }
+      & :is(.logic-board-card-title > span, .stage-symbol) { background: white; color: var(--primary); }
+      & input:enabled:read-write:is(:focus,:hover) { color: var(--foreground); background: white; }
+      & header :focus-visible { outline-color: white; }
+    }
+  }
+  & .stage-card[data-expanded=false] {
+    padding: 0 14px;
+    & header { margin: 0 -14px 6px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+    & input { font-size: 17px; }
+    & p, & .stage-key { font-size: 15px; line-height: 26px; }
+    & p > span, & .stage-key > span { width: 75px; font-size: 14px; }
+    & .stage-badges > span { font-size: 13px; }
+    & footer { bottom: 8px; }
+  }
+  /* Short displays trade the secondary description for larger ports.
+     This responds to available height, never to zoom, so measurement is stable. */
+  @media (min-width: 901px) and (max-height: 820px) {
+    & .logic-board-card {
+      & > p { display: none; }
+      & .logic-board-card-title { margin-bottom: 0; padding-block: 7px; }
+      & .logic-port-heading { padding-block: 1px; }
+      & .logic-board-port { padding-block: 3px; min-height: 28px; }
+    }
+  }
+  & .react-flow__node.flow-neighbor :is(.logic-board-card, .stage-card[data-expanded=false]) {
+    border-color: var(--flow-direction);
+  }
+  & .stage-card[data-expanded=true] {
+    background: #f4f8ff; border-color: #94b9f5; border-radius: 13px;
+    & header input { color: var(--foreground); font-size: 18px; }
+    & p, & header button, & .stage-badges > span { font-size: 14px; }
+    &[data-selected=true] { border: 2px solid var(--primary); background: var(--accent); box-shadow: none; }
+  }
+  & .react-flow__node:focus-visible :is(.stage-card, .logic-board-card) {
+    outline: 2px solid var(--primary);
+    outline-offset: 3px;
+  }
+  & .react-flow__node.flow-muted:not(:hover, :focus-within) :is(.logic-board-card, .stage-card[data-expanded=false]),
+  & .stage-card[data-inactive=true][data-expanded=false][data-selected=false]:not(:hover, :focus-within) {
+    --node-fill: #f6f8fb;
+    --node-text: #526681;
+    --muted-foreground: #526681;
+    --muted: #eef1f6;
+    border-color: var(--border);
+  }
+}

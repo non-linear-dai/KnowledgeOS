@@ -21,7 +21,7 @@ function checksOf(value: unknown): BusinessCheck[] { return Array.isArray(value)
 function literalText(value: unknown) { return typeof value === "string" ? value : JSON.stringify(value ?? ""); }
 function parseLiteral(value: string) { try { return JSON.parse(value); } catch { return value; } }
 function SelectField({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }) {
-  return <div className="space-y-1"><Label>{label}</Label><select className="h-9 w-full rounded-md border border-border bg-white px-2 text-xs" value={value} onChange={(event) => onChange(event.target.value)}>{options.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></div>;
+  return <div className="space-y-1"><Label>{label}</Label><select className="h-9 w-full rounded-md border border-border bg-card px-2 text-xs" value={value} onChange={(event) => onChange(event.target.value)}>{options.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></div>;
 }
 
 export function BusinessEditor({ definition, definitions, onUpdate }: { definition: OntologyDefinition; definitions: OntologyDefinition[]; onUpdate: (next: OntologyDefinition) => void }) {
@@ -76,7 +76,7 @@ export function BusinessEditor({ definition, definitions, onUpdate }: { definiti
     } catch (cause) { setError(cause instanceof Error ? cause.message : "已发布版本评估失败"); setPreview(null); }
     finally { setBusy(false); }
   };
-  return <section className="space-y-4 rounded-2xl border border-teal-200 bg-white p-4">
+  return <section className="space-y-4 rounded-2xl border border-teal-200 bg-card p-4">
     <div><p className="text-sm font-semibold text-teal-950">{kind === "business_rule" ? "业务规则" : "业务约束"}定义</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{kind === "business_rule" ? "主体条件限定规则适用范围；候选条件筛选符合的实体。事实缺失时返回信息不足。" : "校验主体事实；启用后编译器会阻止不符合约束的知识。"} 修改后递增版本并提交审核。</p></div>
     <div><Label>语义版本</Label><Input value={String(config.version ?? "1.0.0")} onChange={(event) => setField("version", event.target.value)} placeholder="1.0.1" /></div>
     <div className="grid gap-2 sm:grid-cols-2"><SelectField label="主体概念" value={String(scope.subject_concept ?? "")} options={concepts} onChange={(value) => setScope("subject_concept", value)} />{kind === "business_rule" && <SelectField label="候选概念" value={String(scope.candidate_concept ?? "")} options={concepts} onChange={(value) => setScope("candidate_concept", value)} />}</div>

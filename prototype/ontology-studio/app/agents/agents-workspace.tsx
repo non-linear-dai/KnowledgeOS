@@ -2,14 +2,16 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Bot, Check, Copy, KeyRound, Loader2, Plus, RefreshCw, ShieldCheck, UserRound } from "lucide-react";
+import { Bot, Copy, KeyRound, Loader2, Plus, RefreshCw, ShieldCheck, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useExtractorStatus } from "../assistant/extractor-status";
 import { useWorkspaceSession } from "../workspace-session";
-import { SignInPrompt } from "../sign-in-prompt";
+import { DirectoryCard, DirectorySearch, useDirectoryNavigation } from "../directory-navigation";
+import { StepButtons } from "../step-buttons";
 import { NavigationToggle } from "../workspace-navigation-context";
 import { displayDate } from "../instances/instances-api";
 import { activeCredentials, createAgent, issueCredential, loadDirectory, loadMcpInfo, presetFor, proposalSummary, revokeCredential, rolePresets,
@@ -105,15 +107,16 @@ function AgentDetail({ agent, info, infoError, onChanged, pendingSetup, onSetupS
 }
 
 export default function AgentsWorkspace({ active }: { active: boolean }) {
+  const extractor = useExtractorStatus(active);
   const { session } = useWorkspaceSession();
   const [directory, setDirectory] = useState<Directory | null>(null);
   const [selectedId, setSelectedId] = useState("");
+  const [query, setQuery] = useState("");
   const [info, setInfo] = useState<McpInfo | null>(null), [infoError, setInfoError] = useState("");
   const [loading, setLoading] = useState(false), [error, setError] = useState(""), [revision, setRevision] = useState(0);
   const [creating, setCreating] = useState(false), [pendingSetup, setPendingSetup] = useState<{ issued: IssuedCredential; host: HostId } | null>(null);
-  const canManage = Boolean(session?.permissions.includes("manage"));
   useEffect(() => {
-    if (!active || !session || !canManage) return;
+    if (!active) return;
     const controller = new AbortController();
     // Reset feedback for this abortable request.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -124,24 +127,38 @@ export default function AgentsWorkspace({ active }: { active: boolean }) {
     void loadMcpInfo(controller.signal).then(next => { if (!controller.signal.aborted) { setInfo(next); setInfoError(""); } })
       .catch(cause => { if (!controller.signal.aborted) setInfoError(cause instanceof Error ? cause.message : "MCP 服务不可用"); });
     return () => controller.abort();
-  }, [active, session, canManage, revision]);
+  }, [active, revision]);
   const agents = directory?.participants.filter(item => item.kind === "agent") ?? [];
   const people = directory?.participants.filter(item => item.kind === "human") ?? [];
   const selected = agents.find(item => item.id === selectedId) ?? agents[0];
+  const visible = agents.filter(item => [item.label, item.id, item.host, hostLabels[item.host as HostId], item.owner, item.model]
+    .join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+  function pick(id: string) {
+    if (id !== selected?.id && root.current?.querySelector(".agent-token")
+      && !window.confirm("离开后将无法再次查看刚签发的凭证。确认已保存并切换 Agent？")) return;
+    setSelectedId(id);
+    requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(".agent-focus")?.focus());
+  }
+  const { root, ...nav } = useDirectoryNavigation({
+    active, current: selected?.id ?? "", items: visible,
+    onPick: pick, blocked: loading,
+  });
   const policy = directory?.policy;
-  if (!session || !canManage) return <div className="agents-workspace"><h1 className="sr-only">Agent 管理</h1><div className="workspace-navigation-access"><NavigationToggle /></div>
-    {session ? <div className="change-empty"><Bot size={28} strokeWidth={1.3} /><h2>Agent 管理</h2><p>当前账号没有管理权限。请使用本机所有者账号登录。</p></div> : <SignInPrompt icon={<Bot size={25} strokeWidth={1.4} />} title="Agent 管理">登录后登记 Agent、签发凭证并获取各宿主的接入配置。首次使用会创建本机所有者账号。</SignInPrompt>}</div>;
-  return <div className="agents-workspace">
+  return <div className="agents-workspace" ref={root}>
     <header className="agents-header"><div className="directory-heading"><NavigationToggle /><h1>Agent 管理</h1>
       <Button variant="ghost" size="icon-sm" aria-label="刷新" title="刷新" disabled={loading} onClick={() => setRevision(value => value + 1)}><RefreshCw className={loading ? "animate-spin" : ""} /></Button></div>
       <p>每个 Agent 以自己的身份通过 MCP 读取知识、提交提案；所有写入都是待你审核的 ChangeSet。</p>
       <Button onClick={() => setCreating(true)}><Plus />登记 Agent</Button></header>
     {error && <div role="alert" className="instance-error"><p>{error}</p></div>}
     <details className="agents-status">
-      <summary><span><Bot aria-hidden="true" size={14} />MCP 服务{info ? "可用" : infoError ? "不可用" : "检查中"}</span><span><ShieldCheck aria-hidden="true" size={14} />{policy?.mode === "organization" ? "组织模式" : "个人模式"}{policy?.self_review_high_risk ? " · 允许自审" : ""}</span><span><UserRound aria-hidden="true" size={14} />{people.length} 位成员</span><small>展开详情</small></summary>
+      <summary><span><Bot aria-hidden="true" size={14} />MCP 服务{info ? "可用" : infoError ? "不可用" : "检查中"}</span><span>抽取模型{extractor.ready ? "已配置" : "待配置"}</span><span><ShieldCheck aria-hidden="true" size={14} />{policy?.mode === "organization" ? "组织模式" : "个人模式"}{policy?.self_review_high_risk ? " · 允许自审" : ""}</span><span><UserRound aria-hidden="true" size={14} />{people.length} 位成员</span><small>展开详情</small></summary>
       <div className="agents-overview">
         <section className="agent-card" aria-label="MCP 服务"><h3><Bot aria-hidden="true" />MCP 服务</h3>{info ? <><p>本机 HTTP：<code>{info.http_url}</code></p><p>stdio：<code>{[info.stdio.command, ...info.stdio.args].join(" ")}</code></p></> : <p className="assistant-notice" data-tone="warning">{infoError || "正在读取…"}</p>}
           <small>只在本机可用（第一期）。ChatGPT 桌面版与 Grok Bot 需公网 HTTPS，计划第二期支持。</small></section>
+        <section className="agent-card" aria-label="抽取模型"><h3><Bot aria-hidden="true" />抽取模型</h3>
+          <p>{extractor.message}</p>
+          <small>登记有抽取权限的 Agent 并签发凭证。模型密钥和 Agent 凭证只在服务端配置。使用负责人账号登录后可试跑样本。</small>
+          <Link className="logic-link" href="/extraction?view=sample">打开样本验证</Link></section>
         <section className="agent-card" aria-label="审批策略"><h3><ShieldCheck aria-hidden="true" />审批策略 · {policy?.mode === "organization" ? "组织模式" : "个人模式"}</h3>
           <p>{policy?.mode === "organization" ? "组织模式：Agent 与其负责人视为同一责任方，高风险变更须由另一位成员批准。" : "个人模式：你审核本人名下 Agent 的提案即为独立审核；Agent 之间不相互独立，也不能批准。"}</p>
           <p>最终批准与发布须由人完成；{policy?.self_review_high_risk ? "已允许自审你本人提交的高风险变更。" : "未开启高风险自审。"}</p>
@@ -150,20 +167,26 @@ export default function AgentsWorkspace({ active }: { active: boolean }) {
       </div>
     </details>
     <div className="agents-layout">
-      <aside className="agents-list" aria-label="Agent 列表">{agents.length ? <ul>{agents.map(item => {
-        const counts = proposalSummary(item.changesets);
-        return <li key={item.id}><button aria-pressed={selected?.id === item.id} onClick={() => setSelectedId(item.id)}>
-          <span className="agent-avatar" aria-hidden="true">{item.label.slice(0, 1)}</span>
-          <span><strong>{item.label}</strong><small>{item.host ? hostLabels[item.host as HostId] ?? item.host : "未指定宿主"} · {item.status === "active" ? (item.last_used_at ? `活跃 ${displayDate(item.last_used_at)}` : "未连接") : "已停用"}</small></span>
-          {counts.pending > 0 && <span className="agent-pending" aria-label={`${counts.pending} 项待审`}>{counts.pending}</span>}
-          {activeCredentials(item).length > 0 && <Check className="agent-connected" aria-label="有有效凭证" />}
-        </button></li>;
-      })}</ul> : <div className="change-empty"><Bot size={24} strokeWidth={1.3} /><p>{loading ? "正在加载…" : "还没有 Agent。登记后签发凭证，即可在 Claude Code、Cursor 等宿主中接入。"}</p></div>}</aside>
-      {selected && <AgentDetail key={selected.id} agent={selected} info={info} infoError={infoError} onChanged={() => setRevision(value => value + 1)}
-        pendingSetup={pendingSetup?.issued.participant_id === selected.id ? pendingSetup : null} onSetupShown={() => setPendingSetup(null)} />}
+      <aside className="agents-list" aria-label="Agent 列表">
+        {!!agents.length && <DirectorySearch label="搜索 Agent" placeholder="查找 Agent、宿主或负责人…" navigation={nav} value={query} onChange={setQuery} />}
+        {visible.length ? <ul data-directory-list="">{visible.map(item => {
+          const counts = proposalSummary(item.changesets);
+          const status = item.status === "active" ? (item.last_used_at ? `活跃 ${displayDate(item.last_used_at)}` : "未连接") : "已停用";
+          return <li key={item.id}><DirectoryCard id={item.id} label={item.label} icon={Bot} onPick={pick} selected={selected?.id === item.id}
+            tone={item.status !== "active" ? "gray" : counts.pending ? "amber" : "blue"}
+            meta={`${item.host ? hostLabels[item.host as HostId] ?? item.host : "未指定宿主"} · ${status}`}
+            badge={counts.pending ? `${counts.pending} 项待审` : undefined}
+            foot={`${activeCredentials(item).length} 份有效凭证 · ${counts.total} 项提案`} /></li>;
+        })}</ul> : <div className="change-empty"><Bot size={24} strokeWidth={1.3} /><p>{loading ? "正在加载…" : query ? "没有匹配的 Agent" : "还没有 Agent。登记后签发凭证，即可在 Claude Code、Cursor 等宿主中接入。"}</p></div>}
+      </aside>
+      {selected && <div className="agent-focus outline-none" tabIndex={-1}>
+        <div className="directory-toolbar"><span className="directory-context">Agent 详情</span><StepButtons label="Agent" {...nav.controls} /></div>
+        <AgentDetail key={selected.id} agent={selected} info={info} infoError={infoError} onChanged={() => setRevision(value => value + 1)}
+          pendingSetup={pendingSetup?.issued.participant_id === selected.id ? pendingSetup : null} onSetupShown={() => setPendingSetup(null)} />
+      </div>}
     </div>
     <CreateAgent open={creating} onOpenChange={setCreating} onCreated={(agent, host) => {
-      setCreating(false); setSelectedId(agent.id);
+      setCreating(false); setQuery(""); setSelectedId(agent.id);
       void issueCredential(agent.id, hostLabels[host]).then(issued => { setPendingSetup({ issued, host }); setRevision(value => value + 1); toast.success(`已登记 ${agent.label} 并签发凭证`); })
         .catch(cause => toast.error(cause instanceof Error ? cause.message : "签发凭证失败"));
     }} />

@@ -20,7 +20,13 @@ export type ExtractionAssets = {
   units: { id: string; label: string; dimension: string }[]; currencies: string[]; warnings: string[]; pending: PendingChange[];
 };
 export type Cue = { type: string; match: string; concept?: string; predicate?: string; node_id?: string; start: number; end: number };
+type ReplayCounts = { before: number; after: number; gained: number; lost: number; changed: number; identity_changes: number;
+  route_changes: number; new_routes: number; mapping_lost: number; mapping_gained: number; uncovered_before: number; uncovered_after: number };
+export type Replay = { status: "review" | "compared" | "no_samples"; skipped: number; totals: ReplayCounts;
+  cases: (ReplayCounts & { title: string; document_version: string; document_id: string; predicates: string[] })[] };
+export const tierNames: Record<string, string> = { light: "轻量模型", reasoning: "推理模型", vision: "图像识别", speech: "语音识别", connector: "业务系统核对" };
 export type AssetPreview = {
+  replay?: Replay;
   kind: AssetKind; valid: boolean; errors: string[]; warnings: string[]; source_path?: string; revision?: string; exists?: boolean;
   contract?: JsonRecord; trials?: { predicate: string; raw: string; normalized?: JsonRecord; notes?: string[]; error?: string; code?: string }[];
   cue_preview?: { block_id: string; text: string; cues: Cue[] }[];
@@ -31,12 +37,12 @@ export type Instructions = {
   sections: { id: string; stage: string; title: string; markdown: string }[];
   concepts?: Record<string, { mentions: string; consolidate: string; fill_fields: string }>;
 };
-export type SuggestionKind = "unit_alias" | "currency_alias" | "enum_alias" | "value_format" | "property_term" | "identity_rule" | "uncovered_cue" | "unmapped_fact";
+export type SuggestionKind = "review_boundary" | "unit_alias" | "currency_alias" | "enum_alias" | "value_format" | "property_term" | "identity_rule" | "uncovered_cue" | "unmapped_fact";
 export type Suggestion = {
   id: string; kind: SuggestionKind; concept: string | null; concept_label: string | null; predicate: string | null; predicate_label: string | null;
   text: string; count: number; documents: number; last_seen: string; status: "open" | "resolved" | "obsolete"; advice: string;
   action: { target: "card" | "profile"; field: string; choices?: string[]; tab?: string } | null;
-  samples: { document_id: string; document_version: string; submission_id: string; block_id: string | null; text: string }[];
+  samples: { changeset_id?: string; document_id: string; document_version: string; submission_id: string; block_id: string | null; text: string }[];
   raw_values?: string[]; reasons?: string[]; facts?: string[]; cue_types?: string[];
 };
 export type FeedbackVersion = {
@@ -47,6 +53,10 @@ export type FeedbackConcept = {
   concept: string; label: string; submissions: number; instances: Record<string, number>; fields: Record<string, number>; issues: Record<string, number>;
 };
 export type ExtractionFeedback = {
+  reviews: { published: number; approved: number; rejected: number; changes_requested: number; pending: number; unclassified: number };
+  usage: { runs: number; stages: number; priced: number; costs: Record<string, string>;
+    groups: { kind: string; model: { name?: string; version?: string; provider?: string }; tier?: string; stages: number; token_reports: number;
+      input_tokens: number; output_tokens: number; cached_input_tokens: number; priced: number; costs: Record<string, string> }[] };
   registry_fingerprint: string; totals: { submissions: number; documents: number; open_suggestions: number };
   concepts: FeedbackConcept[]; versions: FeedbackVersion[]; suggestions: Suggestion[];
 };
@@ -55,9 +65,9 @@ export type ValueSample = { predicate: string; raw: string; concept?: string };
 export async function loadExtractionAssets(signal?: AbortSignal) {
   return (await request<{ data: ExtractionAssets }>("/v2/extraction/assets", { signal })).data;
 }
-export async function previewAsset(kind: AssetKind, document: JsonRecord, options: { samples?: ValueSample[]; sampleText?: string } = {}) {
+export async function previewAsset(kind: AssetKind, document: JsonRecord, options: { samples?: ValueSample[]; sampleText?: string; replay?: boolean } = {}) {
   return (await request<{ data: AssetPreview }>("/v2/extraction/assets/preview", { method: "POST",
-    body: JSON.stringify({ kind, document, samples: options.samples ?? [], sample_text: options.sampleText ?? "" }) })).data;
+    body: JSON.stringify({ kind, document, samples: options.samples ?? [], sample_text: options.sampleText ?? "", replay: options.replay }) })).data;
 }
 export async function loadFeedback(options: { concept?: string; since?: string } = {}, signal?: AbortSignal) {
   const query = new URLSearchParams(Object.entries(options).filter(([, value]) => value) as [string, string][]).toString();
@@ -165,7 +175,7 @@ export function pendingFor(assets: ExtractionAssets | null, path: string) {
 
 export const suggestionKinds: Record<SuggestionKind, string> = {
   unit_alias: "单位写法", currency_alias: "币种写法", enum_alias: "枚举写法", value_format: "取值格式", property_term: "属性叫法",
-  identity_rule: "身份规则", uncovered_cue: "未覆盖线索", unmapped_fact: "未映射事实",
+  review_boundary: "审核边界", identity_rule: "身份规则", uncovered_cue: "未覆盖线索", unmapped_fact: "未映射事实",
 };
 export const suggestionStatus = { open: "待处理", resolved: "已解决", obsolete: "已失效" } as const;
 
@@ -182,6 +192,10 @@ export function applicable(suggestion: Suggestion) {
  */
 export function applySuggestion(draft: JsonRecord, suggestion: Suggestion, choice: string): JsonRecord {
   const text = suggestion.text.trim();
+  if (text && suggestion.kind === "review_boundary" && suggestion.concept === draft.concept) {
+    const card = object(draft.card), notes = strings(card.boundary_notes);
+    return notes.includes(text) ? draft : { ...draft, card: { ...card, boundary_notes: [...notes, text] } };
+  }
   if (!text || !choice) return draft;
   if (suggestion.kind === "currency_alias") return { ...draft, currency_aliases: { ...object(draft.currency_aliases), [text]: choice } };
   const properties = object(draft.properties);
@@ -199,4 +213,50 @@ export function applySuggestion(draft: JsonRecord, suggestion: Suggestion, choic
 
 export function percent(value: number | null | undefined) {
   return value === null || value === undefined ? "—" : `${Math.round(value * 1000) / 10}%`;
+}
+
+export type SampleBlock = {
+  id: string; text: string; page?: number; heading_path?: string[]; speaker?: string; recognition_confidence?: number;
+  time?: { start_ms: number; end_ms: number }; table?: { row: number; col: number; table_id: string }; bbox?: number[];
+};
+type SampleAnchor = { block_id: string; quote: string; role: string; start: number; end: number };
+export type SampleResult = {
+  agent?: { before: { instances: number; fields: number }; calls: number; retries: number; ready: boolean;
+    warnings: string[]; mappings: number; additions: number };
+  parse_cache: "disabled" | "hit" | "stored" | "oversize";
+  execution_plan: { deterministic: number; model_blocks: number; tasks: { tier: string; block_ids: string[] }[];
+    deferred: { tier: string; block_ids: string[]; reason: "budget" | "unavailable" }[] };
+  source: { blocks: SampleBlock[] };
+  submission: { instances: { local_id: string; concept: string; label: { raw: string; evidence: SampleAnchor[] };
+    identity?: { key?: { raw: string; evidence: SampleAnchor[] } };
+    fields: { predicate: string; value: { raw: string }; evidence: SampleAnchor[] }[] }[] };
+  report: { instances: { local_id: string; outcome: string; fields?: { field_index: number; outcome: string;
+    normalized?: { literal: unknown; unit?: string } }[] }[] };
+  recipe: JsonRecord | null; notes: string[]; repairs: { block_id: string; action: string }[];
+  groups: { code: string; message: string; count: number; block_ids: string[] }[];
+  totals: { instances: number; fields: number; mappings: number; blocks: number; passed: number };
+};
+
+export function sampleLocation(b: SampleBlock) {
+  const location = [...(b.heading_path ?? [])];
+  if (b.page) location.push(`第 ${b.page} 页`);
+  if (b.table) location.push(`第 ${b.table.row + 1} 行 第 ${b.table.col + 1} 列`);
+  if (b.time) location.push(`${b.time.start_ms / 1000}–${b.time.end_ms / 1000} 秒`);
+  if (b.speaker) location.push(b.speaker);
+  if (b.recognition_confidence != null) location.push(`识别置信度 ${Math.round(b.recognition_confidence * 100)}%`);
+  return location.join(" · ") || "原文";
+}
+
+export async function sampleBody(file: File, concept: string, reuse = false) {
+  if (!file.size || file.size > 5 * 1024 * 1024) throw new Error("请选择不超过 5 MiB 的非空文件");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const pieces: string[] = [];
+  for (let i = 0; i < bytes.length; i += 24576) pieces.push(btoa(String.fromCharCode(...bytes.subarray(i, i + 24576))));
+  return JSON.stringify({ filename: file.name, content_base64: pieces.join(""), concept: concept || undefined, reuse_parse: reuse || undefined });
+}
+
+export async function sampleFile(file: File, concept: string, signal: AbortSignal, reuse = false) {
+  return (await request<{ data: SampleResult }>("/v2/extraction/samples", {
+    method: "POST", signal, body: await sampleBody(file, concept, reuse),
+  })).data;
 }

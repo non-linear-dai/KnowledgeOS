@@ -16,12 +16,24 @@ import json
 from datetime import datetime
 
 from .core import ValidationError
+from .extraction_runtime import Accounting
 from .normalization import NormalizationError, nfkc, parse_number_expression
 
 CARD_CODES = {"UNIT_NOT_ALLOWED", "ENUM_NOT_ALLOWED", "VALUE_UNPARSEABLE"}
 OK_FIELDS = ("accepted", "already_present", "conflict", "upstream_required")
 INSTANCE_OUTCOMES = ("matched", "new", "draft", "needs_resolution", "upstream_required", "rejected")
 SAMPLES = 3
+
+# Only fixed, general instructions may be added to cards. A decision on a whole
+# ChangeSet is never a correctness label for an individual value.
+BOUNDARIES = (
+    (("错行", "串行", "错列", "表头", "跨行", "串列"), "核对表头、行标识与取值是否属于同一条记录，无法确定时保留未映射事实。"),
+    (("单位", "量纲", "换算"), "保留原文数值和对应单位证据，单位不清时不要猜测或自行换算。"),
+    (("同名", "身份", "重复", "误合并", "编号"), "先核对原文编号和上下文，不能仅凭同名合并实例。"),
+    (("泛指", "规范性", "规则", "不是实例"), "仅抽取可定位的具体实例，泛指和规范性要求单独记录。"),
+    (("证据", "引用", "原文", "缺少依据"), "逐项核对原文引用与取值，缺少直接证据时不要填入字段。"),
+)
+
 
 
 def _key(*parts):
@@ -103,6 +115,9 @@ class Feedback:
             raise ValidationError(f"unknown concept: {concept}")
         rows = self._rows(since, until)
         cache = {}
+        accounting = Accounting()
+        reviews = dict(pending=0, approved=0, published=0, rejected=0, changes_requested=0, unclassified=0)
+        selected = 0
         suggestions, concepts, versions, documents = {}, {}, {}, set()
         current = self.registry.fingerprint
 
@@ -128,6 +143,14 @@ class Feedback:
 
         for row in rows:
             submission, report = json.loads(row["submission_json"]), json.loads(row["report_json"])
+            if concept and not (
+                any(i["concept"] == concept for i in submission["instances"])
+                or any(f.get("suggested_concept") == concept for f in submission.get("unmapped_facts", []))
+                or any(c.get("concept") == concept for b in report["coverage"]["uncovered_cue_blocks"] for c in b["cues"])
+            ):
+                continue
+            selected += 1
+            accounting.add(row, submission["run"])
             blocks = self._blocks(cache, row["document_id"], row["document_version"])
             documents.add(row["document_id"])
             version = versions.setdefault(row["registry_fingerprint"], {"registry_fingerprint": row["registry_fingerprint"], "first_seen": row["recorded_at"],
@@ -146,6 +169,28 @@ class Feedback:
                 return {**base, "block_id": anchor["block_id"], "text": blocks[anchor["block_id"]][:400]}
 
             instances = {item["local_id"]: item for item in submission.get("instances") or []}
+            for link in report.get("changesets", []):
+                change = self.db.first("SELECT status,review_note,extraction_json FROM changeset WHERE id=? AND actor=?",
+                                       (link["id"], row["actor"]))
+                if not change or not change["extraction_json"]:
+                    continue
+                binding = json.loads(change["extraction_json"])
+                item = instances.get(binding.get("local_id"))
+                if (not item or binding["local_id"] not in link["local_ids"] or binding.get("input_digest") != row["submission_hash"]
+                        or binding.get("submission_id") != row["submission_id"] or (concept and item["concept"] != concept)):
+                    continue
+                decision = change["status"]
+                reviews[decision if decision in reviews else "pending"] += 1
+                if decision not in ("changes_requested", "rejected"):
+                    continue
+                note = change["review_note"] or ""
+                guidance = [tip for words, tip in BOUNDARIES if any(word in note for word in words)]
+                if len(guidance) != 1:
+                    reviews["unclassified"] += 1
+                    continue
+                sample = sample_for(item["label"].get("evidence", []))
+                suggest("review_boundary", item["concept"], None, guidance[0],
+                        {**sample, "changeset_id": link["id"], "decision": decision})
             seen_concepts = set()
             for result in report.get("instances") or []:
                 item = instances.get(result["local_id"])
@@ -234,7 +279,8 @@ class Feedback:
             version_list.append(item)
         return {"registry_fingerprint": current, "scope": {"concept": concept, "since": since, "until": until},
                 "source": "proposal submissions (prechecks are not recorded)",
-                "totals": {"submissions": len(rows), "documents": len(documents),
+                "reviews": reviews, "usage": accounting.summary(),
+                "totals": {"submissions": selected, "documents": len(documents),
                            "open_suggestions": sum(item["status"] == "open" for item in output)},
                 "concepts": sorted(concepts.values(), key=lambda item: item["concept"]),
                 "versions": version_list, "suggestions": output[:300]}
@@ -244,6 +290,13 @@ class Feedback:
         kind, concept_id, predicate_id, text = item["kind"], item["concept"], item["predicate"], item["text"]
         definition = self.registry.predicates.get(predicate_id, {}).get("value", {}) if predicate_id else {}
         bound = predicate_id and concept_id in self.engine.concepts and any(binding["predicate"] == predicate_id for binding in self.engine.concepts[concept_id].get("properties", []))
+        if kind == "review_boundary":
+            if concept_id not in self.engine.concepts:
+                return "obsolete", None, "概念已停用。"
+            card = self.engine.cards.get(concept_id, {}).get("card", {})
+            if text in card.get("boundary_notes", []):
+                return "resolved", None, "当前说明卡已包含这条边界说明，效果仍需新样本验证。"
+            return "open", {"target": "card", "field": "boundary_notes", "tab": "overview"}, "根据退回或拒绝原因生成。只补充抽取边界，保留现有取值和映射。"
         if kind in ("unit_alias", "currency_alias", "enum_alias"):
             if not bound:
                 return "obsolete", None, "该属性已不再绑定到此概念。"

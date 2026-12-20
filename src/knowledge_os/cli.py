@@ -24,7 +24,7 @@ def local_dev_access_control():
     """Explicit loopback development credential; never used by normal serve."""
     return AccessControl.from_env({"KNOWLEDGEOS_AUTH_MODE": "required", "KNOWLEDGEOS_AUTH_TOKENS": json.dumps({
         LOCAL_DEV_TOKEN: {"principal": "local:admin", "roles": ["admin"]},
-        LOCAL_DEV_REVIEWER_TOKEN: {"principal": "local:reviewer", "roles": ["admin"]},
+        LOCAL_DEV_REVIEWER_TOKEN: {"principal": "local:reviewer", "roles": ["reviewer", "template_reviewer"]},
     })})
 
 
@@ -126,6 +126,9 @@ def parser():
     sub.add_argument("--actor", required=True)
     sub = commands.add_parser("extract-v2-precheck", help="extraction protocol v2: precheck an extraction_submission")
     sub.add_argument("--submission", required=True)
+    sub = commands.add_parser("extract-v2-evaluate", help="score saved extraction outputs against a gold suite in disposable workspaces")
+    sub.add_argument("--suite", required=True, help="gold suite JSON manifest")
+    sub.add_argument("--predictions", required=True, help="saved Agent submissions for the suite")
     sub = commands.add_parser("extract-v2-submit", help="extraction protocol v2: propose an extraction_submission")
     sub.add_argument("--submission", required=True)
     sub.add_argument("--actor", required=True)
@@ -245,6 +248,11 @@ def run(argv=None):
         checks["healthy"] = checks["control_dir"] and checks["knowledge_dir"]
         print(json.dumps(checks, ensure_ascii=False, indent=2))
         return 0 if checks["healthy"] else 1
+    if args.command == "extract-v2-evaluate":
+        from .extraction_evaluation import evaluate
+        report = evaluate(config, args.suite, args.predictions)
+        print(json.dumps({"data": report}, ensure_ascii=False, indent=2))
+        return 0 if report["passed"] else 1
     if args.command == "backup":
         result = backup(config, args.directory)
     elif args.command == "restore":

@@ -44,7 +44,7 @@ test('rules and templates keep one assistant entry, in the title bar', () => {
   assert.match(rules, /<WorkspaceTitleBar title="规则与决策"/);
   assert(!rules.includes('aria-label="助手起草"'), 'the rules toolbar sparkle is gone');
   assert(!rules.includes('<Sparkles />助手起草'), 'the directory button is gone');
-  assert.match(rules, /useAssistantShortcut\(active && Boolean\(session\), toggleAssistant\)/);
+  assert.match(rules, /useAssistantShortcut\(active && canCreateLogic, toggleAssistant\)/);
   assert(!rules.includes('logic-canvas-context'), 'the current rule sits in the title bar, not in a floating card');
   const templates = source('../app/templates/template-workspace.tsx');
   assert.match(templates, /<WorkspaceTitleBar title="工艺模板"/);

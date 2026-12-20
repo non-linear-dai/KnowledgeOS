@@ -17,6 +17,17 @@ export const workspaces = [
 ] as const;
 
 export type WorkspaceId = typeof workspaces[number]["id"];
+// Use the effective grants from /v1/session, including any credential restrictions.
+// Browsing an asset or tracking a proposal only requires read. Mutations have separate grants.
+const requiredPermissions: Record<WorkspaceId, readonly string[]> = {
+  ontology: ["read"], overview: ["read"], instances: ["read"], rules: ["read"],
+  templates: ["read"], extraction: ["read"], changesets: ["read"], agents: ["read", "manage"],
+};
+
+export function canAccessWorkspace(id: WorkspaceId, permissions: readonly string[]) {
+  return requiredPermissions[id].every(permission => permissions.includes(permission));
+}
+
 /** Earlier addresses that now open another workspace: "我的待审" became the default view of the review workspace. */
 const pathAliases: Record<string, WorkspaceId> = { "/inbox": "changesets" };
 
