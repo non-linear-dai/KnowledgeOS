@@ -5,7 +5,7 @@
     ".github/workflows/ci.yml": "989b4690eb2347e3e03a8541254de323fc9c583c9d8caa008392c764af16a0fa",
     "AGENTS.md": "29ab992e26f580e38f427638c394e2523487ec86cb58f8204c1c06ca8e51b48a",
     "README.md": "00351af0ac175b67fb7156e4d35d4dd482dce8b71dc0422c49ef15fb04c6a389",
-    "ROADMAP.md": "20321649f4fdbdc5a3043809d50391504af218249eedd8be24f357d4a5035f70",
+    "ROADMAP.md": "e8f9e6b7e371349f5b842f00984b9b3c1f4ece617bc867d514670cc3e9f1b81f",
     "connectors/examples/erp-suppliers.mapping.yaml": "06c54b173e423dac0cf11f2087d0ca3d205b635ee5d534daf3260b752331d57a",
     "connectors/examples/erp-suppliers.ndjson": "42c20ea1f45d5edcc806b97bb344b39d539fbba61b30805c48b34ee4246c3a38",
     "control/constraints/business/equipment_power_positive.yaml": "2e98fb53cf4e57ba7712ad17a0d0920a5f2256efaf7a8840edbab8225a723e7d",
