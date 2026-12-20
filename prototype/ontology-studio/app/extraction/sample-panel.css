@@ -1,0 +1,23 @@
+.sample-panel { overflow-wrap: anywhere; }
+.sample-panel h3 { font-weight: 600; }
+.sample-panel .change-section { display: grid; gap: .75rem; }
+.sample-tools { display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; }
+.sample-tools select { margin-left:.5rem; border:1px solid var(--border); padding:.45rem; border-radius:6px; background:var(--card); max-width:100%; }
+.sample-grid { display:grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap:1rem; align-items:start; }
+.sample-grid aside { background:var(--muted); border-radius:8px; padding:1rem; position:sticky; top:.5rem; max-height:66dvh; overflow:auto; }
+.sample-grid aside div { margin-top:.9rem; }
+.sample-grid article { padding-block:.5rem; border-bottom:1px solid var(--border); }
+.sample-grid small, .sample-grid article button > :last-child { color:var(--muted-foreground); font-size:.8rem; }
+.sample-grid article button, .sample-group { display:flex; align-items:center; text-align:left; width:100%; padding:.55rem .65rem; border-radius:6px; justify-content:space-between; gap:.6rem; }
+.sample-group { background:var(--muted); }
+.sample-group span:last-child { display:flex; align-items:center; gap:.25rem; flex-shrink:0; font-size:.85rem; }
+.sample-grid article button:hover, .sample-group:hover, .sample-grid button[aria-pressed=true] { background:var(--accent); color:var(--primary); }
+.sample-panel summary { cursor:pointer; }
+.sample-panel [role=alert] { color:var(--destructive); }
+@media(max-width:900px) { .sample-grid {grid-template-columns:minmax(0,1fr);} .sample-grid aside {position:static;} }
+.sample-image { position:relative; }
+.sample-image img { display:block; width:100%; height:auto; }
+.sample-image span { position:absolute; outline:2px solid var(--brand-blue); background:color-mix(in srgb,var(--brand-blue) 12%,transparent); }
+.sample-agent { display:grid; gap:.5rem; justify-items:start; border:1px solid var(--border); border-radius:8px; padding:.9rem; font-size:.875rem; }
+.sample-agent h3 { display:flex; align-items:center; gap:.45rem; }
+.sample-agent p { color:var(--muted-foreground); }

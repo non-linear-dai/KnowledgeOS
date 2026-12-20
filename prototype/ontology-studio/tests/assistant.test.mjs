@@ -16,7 +16,7 @@ function load(relative, overrides = {}) {
 class ApiError extends Error { constructor(message, status, code) { super(message); this.status = status; this.code = code; } }
 const calls = [];
 const api = load('../app/assistant/assistant-api.ts', { '../knowledgeos-api': {
-  ApiError, sessionAuthorization: () => ({ Authorization: 'Bearer t' }),
+  ApiError, sessionFetch: (url, init) => fetch(url, { ...init, headers: { ...init.headers, Authorization: 'Bearer t' } }),
   request: async (path, init) => { calls.push({ path, init }); return { data: { valid: true } }; },
 } });
 
@@ -95,7 +95,7 @@ test('Studio proxies expose authoring and assistant routes only', () => {
   for (const route of ['/v1/authoring/context', '/v1/authoring/check', '/v1/authoring/feedback']) assert.ok(kernel.includes(`"${route}"`), route);
   const assistant = readFileSync(new URL('../app/api/assistant/[...path]/route.ts', import.meta.url), 'utf8');
   assert.match(assistant, /GET: new Set\(\["\/v1\/assistant\/status"\]\)/);
-  assert.match(assistant, /POST: new Set\(\["\/v1\/assistant\/suggest"\]\)/);
+  assert.match(assistant, /POST: new Set\(\["\/v1\/assistant\/suggest", "\/v1\/assistant\/extract"\]\)/);
   assert.match(assistant, /KNOWLEDGEOS_ASSISTANT_BASE_URL/);
 });
 
@@ -116,4 +116,20 @@ test('ontology whiteboard has one assistant entry, in the title bar, and a docke
   assert(!assistant.includes('<Dialog'), 'the assistant is no longer a modal dialog');
   assert.match(assistant, /\['draft', '助手起草'\]/);
   assert.match(assistant, /在审核中查看/);
+});
+
+test('extraction preview uses the separate read-only route with the signed-in session', async () => {
+  const previous = globalThis.fetch;
+  try {
+    const controller = new AbortController();
+    globalThis.fetch = async (url, init) => {
+      assert.equal(url, '/api/assistant/v1/assistant/extract');
+      assert.equal(init.method, 'POST');
+      assert.equal(init.signal, controller.signal);
+      assert.equal(init.headers.Authorization, 'Bearer t');
+      assert.deepEqual(JSON.parse(init.body), { filename: 'table.csv' });
+      return Response.json({ data: { agent: { calls: 2 } } });
+    };
+    assert.equal((await api.extractSample('{"filename":"table.csv"}', controller.signal)).agent.calls, 2);
+  } finally { globalThis.fetch = previous; }
 });

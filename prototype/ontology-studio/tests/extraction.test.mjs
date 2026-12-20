@@ -74,7 +74,9 @@ test('studio proxy exposes only the extraction authoring routes', async () => {
     assert.equal((await call('POST', '/v2/extraction/assets/preview')).status, 200);
     assert.equal((await call('POST', '/v2/extraction/assets/propose')).status, 200);
     for (const path of ['/v2/extraction/sources', '/v2/extraction/submissions', '/v2/extraction/contract']) assert.equal((await call('POST', path)).status, 404, path);
-    assert.equal(calls.length, 3);
+    assert.equal((await call('POST', '/v2/extraction/samples')).status, 200);
+    assert.equal((await call('POST', '/v2/extraction/repair')).status, 404);
+    assert.equal(calls.length, 4);
   } finally { globalThis.fetch = original; }
 });
 
@@ -106,4 +108,74 @@ test('feedback loader passes filters and the proxy exposes it read-only', async 
   const request = method => route[method]({ method, headers: new Headers({ authorization: 'Bearer reader', 'content-type': 'application/json' }), nextUrl: new URL('https://studio.test/api/knowledgeos/v2/extraction/feedback'), text: async () => '{}' },
     { params: Promise.resolve({ path: ['v2', 'extraction', 'feedback'] }) });
   try { assert.equal((await request('GET')).status, 200); assert.equal((await request('POST')).status, 404); } finally { globalThis.fetch = original; }
+});
+
+const directory = load('../app/extraction/asset-directory.ts', { './extraction-api': api });
+const snapshot = {
+  concepts: [{ id: 'pump', label: 'Pump', terms: { pref: { zh: '泵' }, alt: ['水泵'] },
+    properties: [{ predicate: 'rated_power', label: '额定功率' }],
+    card: { exists: true, source_path: 'cards/pump.yaml', document: { card_version: '1.0.0' } } }],
+  recipes: [{ id: 'pump', source_path: 'recipes/pump.yaml', exists: true, document: api.newRecipe('pump') }],
+  profile: { exists: true, document: { version: '1.0.0' } },
+  pending: [{ target_source: 'cards/pump.yaml' }],
+};
+
+test('asset search covers preferred names, property labels, alternate names and document types', () => {
+  const entries = directory.assetDirectory(snapshot, {});
+  assert.deepEqual(entries.map(entry => entry.id), ['card:pump', 'recipe:pump', 'profile:profile']);
+  assert.equal(entries[0].label, '泵');
+  assert.equal(entries[0].badge, '待处理');
+  for (const query of ['额定功率', '水泵', ' RATED_power ']) {
+    assert.deepEqual(directory.filterAssets(entries, 'all', query).map(item => item.id), ['card:pump']);
+  }
+  assert.equal(directory.filterAssets(entries, 'recipe', 'pump').length, 1);
+  assert.deepEqual(directory.filterAssets(entries, 'card', '未命中'), []);
+});
+
+test('new recipe drafts survive navigation and do not duplicate existing recipe or concept cards', () => {
+  const entries = directory.assetDirectory(snapshot, {
+    'recipe:packing': api.newRecipe('packing'), 'recipe:pump': api.newRecipe('pump'),
+    'profile:profile': { version: '1.0.1' },
+  });
+  const drafts = directory.filterAssets(entries, 'drafts', '');
+  assert.deepEqual(drafts.map(entry => entry.id), ['recipe:pump', 'recipe:packing', 'profile:profile']);
+  assert.equal(drafts[1].selection.isNew, true);
+  assert.equal(drafts[0].selection.isNew, false);
+  assert.equal(entries[0].dirty, false);
+  assert.equal(directory.filterAssets(entries, 'drafts', 'packing')[0].badge, '草稿');
+  assert.deepEqual(directory.assetDirectory(null, { 'recipe:packing': {} }), []);
+});
+
+test('sample validation preserves evidence locations and only posts the selected material', async () => {
+  assert.equal(api.sampleLocation({heading_path:['车间'],table:{row:2,col:1}}), '车间 · 第 3 行 第 2 列');
+  assert.equal(api.sampleLocation({time:{start_ms:2500,end_ms:5500},speaker:'李工'}), '2.5–5.5 秒 · 李工');
+  let sent;
+  const client = load('../app/extraction/extraction-api.ts', {'../knowledgeos-api':{ request: async (path,init) => {
+    assert.equal(path, '/v2/extraction/samples'); sent = JSON.parse(init.body); return {data:{}}; } }});
+  const text = '表头,功率\n'.repeat(4000);
+  await client.sampleFile(new File([text], '台账.csv'), 'equipment', new AbortController().signal);
+  assert.equal(Buffer.from(sent.content_base64,'base64').toString(), text);
+  assert.equal(sent.concept,'equipment');
+  await assert.rejects(client.sampleFile(new File([], 'empty.txt')), /非空/);
+});
+
+test('review guidance preserves existing notes and cannot spill into another concept', () => {
+  const draft = { concept: 'equipment', card: { boundary_notes: ['保留原说明'] } };
+  const suggestion = { kind: 'review_boundary', concept: 'equipment', text: '核对行标识' };
+  const next = api.applySuggestion(draft, suggestion, '');
+  assert.deepEqual(next.card.boundary_notes, ['保留原说明', '核对行标识']);
+  assert.equal(api.applySuggestion(next, suggestion, ''), next);
+  assert.equal(api.applySuggestion(draft, { ...suggestion, concept: 'product' }, ''), draft);
+  assert.deepEqual(draft.card.boundary_notes, ['保留原说明']);
+});
+
+test('parse reuse and historical replay require explicit request flags', async () => {
+  const bodies = [];
+  const client = load('../app/extraction/extraction-api.ts', { '../knowledgeos-api': {
+    request: async (_, options) => { bodies.push(JSON.parse(options.body)); return { data: {} }; },
+  } });
+  await client.previewAsset('card', {}, { replay: true });
+  await client.sampleFile(new File(['text'], 'a.txt'), '', new AbortController().signal, true);
+  assert.equal(bodies[0].replay, true);
+  assert.equal(bodies[1].reuse_parse, true);
 });

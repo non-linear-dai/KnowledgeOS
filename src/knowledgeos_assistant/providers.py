@@ -18,11 +18,16 @@ class ProviderError(RuntimeError):
         self.status = status
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
 def _post(url, headers, body, timeout):
     data = json.dumps(body, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(url, data=data, method="POST", headers={"Content-Type": "application/json", **headers})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urllib.request.build_opener(_NoRedirect).open(request, timeout=timeout) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = ""
@@ -52,7 +57,11 @@ class AnthropicProvider:
         if result.get("stop_reason") == "max_tokens":
             raise ProviderError("模型输出被截断：请提高 KNOWLEDGEOS_ASSISTANT_MAX_TOKENS 或缩小任务范围")
         usage = result.get("usage") or {}
-        return text, {"input_tokens": usage.get("input_tokens"), "output_tokens": usage.get("output_tokens")}
+        tokens = {"input_tokens": usage.get("input_tokens"), "output_tokens": usage.get("output_tokens")}
+        if "cache_read_input_tokens" in usage or "cache_creation_input_tokens" in usage:
+            tokens["cached_input_tokens"] = usage.get("cache_read_input_tokens", 0)
+            tokens["input_tokens"] = (tokens["input_tokens"] or 0) + tokens["cached_input_tokens"] + usage.get("cache_creation_input_tokens", 0)
+        return text, tokens
 
 
 class OpenAICompatibleProvider:
@@ -74,7 +83,11 @@ class OpenAICompatibleProvider:
         if choices[0].get("finish_reason") == "length":
             raise ProviderError("模型输出被截断：请提高 KNOWLEDGEOS_ASSISTANT_MAX_TOKENS 或缩小任务范围")
         usage = result.get("usage") or {}
-        return choices[0].get("message", {}).get("content") or "", {"input_tokens": usage.get("prompt_tokens"), "output_tokens": usage.get("completion_tokens")}
+        tokens = {"input_tokens": usage.get("prompt_tokens"), "output_tokens": usage.get("completion_tokens")}
+        cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+        if cached is not None:
+            tokens["cached_input_tokens"] = cached
+        return choices[0].get("message", {}).get("content") or "", tokens
 
 
 def _short(text):

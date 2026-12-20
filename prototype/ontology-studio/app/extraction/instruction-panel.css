@@ -1,0 +1,74 @@
+.instruction-intro { margin: 0 0 .65rem; color: var(--muted-foreground); font-size: .84rem; line-height: 1.8; overflow-wrap: anywhere; }
+.instruction-groups { display: grid; gap: .85rem; min-width: 0; }
+.instruction-group { min-width: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--card); overflow: hidden; }
+.instruction-group[data-open="true"] { border-color: color-mix(in srgb, var(--brand-blue) 40%, var(--border)); }
+.instruction-group h3 { margin: 0; }
+.instruction-group h3 > button { display: flex; align-items: center; gap: 1rem; width: 100%; padding: .8rem 1rem; text-align: left; }
+.instruction-group[data-open="true"] h3 > button { background: var(--surface-sunken); box-shadow: inset 3px 0 var(--brand-blue); }
+.instruction-group h3 > button > span:first-child { flex: 1; min-width: 0; }
+.instruction-group h3 strong { display: block; color: var(--foreground); font-size: .9375rem; font-weight: 600; line-height: 1.6; }
+.instruction-group-purpose { display: block; margin-top: .2rem; color: var(--secondary-foreground); font-size: .875rem; font-weight: 400; line-height: 1.7; }
+.instruction-group-count { color: var(--muted-foreground); font-size: .8125rem; font-weight: 400; white-space: nowrap; }
+.instruction-group h3 svg, .instruction-property h3 svg, .instruction-keys h3 svg { flex-shrink: 0; color: var(--muted-foreground); }
+.instruction-group button[aria-expanded="true"] > svg, .instruction-property button[aria-expanded="true"] > svg, .instruction-keys button[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.instruction-row:is(:hover, :focus-visible) { background: var(--surface-sunken); }
+.instruction-row:is(:hover, :focus-visible) .instruction-action { color: var(--primary); border-color: var(--brand-blue); }
+.instruction-row { display: flex; width: 100%; text-align: left; gap: 1.25rem; align-items: center; padding: .8rem 1rem; border-top: 1px solid var(--border); }
+.instruction-row-content { flex: 1; min-width: 0; }
+.instruction-row-title { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+.instruction-row strong { margin: 0; color: var(--foreground); font-size: .9375rem; font-weight: 600; line-height: 1.6; }
+.instruction-state { color: var(--muted-foreground); font-size: .8125rem; font-weight: 400; }
+.instruction-state[data-configured="true"] { color: var(--success-text); }
+.instruction-row-content > :is(.instruction-purpose, .instruction-summary) { display: block; margin-top: .16rem; color: var(--secondary-foreground); font-size: .875rem; line-height: 1.7; }
+.instruction-row-content > .instruction-summary { color: var(--muted-foreground); font-size: .8125rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.instruction-row > .instruction-action { flex-shrink: 0; min-height: 38px; font-size: .875rem; }
+.instruction-dialog[data-slot="dialog-content"] { width: min(700px, calc(100vw - 2rem)); max-width: 700px; gap: 1.1rem; }
+.instruction-dialog [data-slot="dialog-header"] { text-align: left; padding-right: 1.25rem; }
+.instruction-context { color: var(--muted-foreground); font-size: .8125rem; line-height: 1.5; }
+.instruction-dialog [data-slot="dialog-title"] { font-size: 1.25rem; line-height: 1.5; }
+.instruction-dialog [data-slot="dialog-description"] { font-size: 1rem; line-height: 1.8; color: var(--secondary-foreground); }
+.instruction-guidance { display: flex; align-items: flex-start; gap: .65rem; padding: .9rem 1rem; border: 1px solid var(--border-strong); border-radius: .5rem; background: var(--accent); font-size: .9375rem; line-height: 1.8; color: var(--secondary-foreground); }
+.instruction-guidance > svg { flex-shrink: 0; margin-top: .3rem; }
+.instruction-guidance strong { color: var(--primary); font-size: .875rem; font-weight: 600; }
+.instruction-example { font-size: .875rem; line-height: 1.8; }
+.instruction-example summary { width: fit-content; color: var(--primary); cursor: pointer; }
+.instruction-example p { margin-top: .5rem; padding: .75rem 1rem; border-left: 3px solid color-mix(in srgb, var(--brand-blue) 40%, var(--border)); background: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.instruction-example small { display: block; margin-top: .25rem; font-size: .8125rem; color: var(--muted-foreground); }
+.instruction-dialog .extraction-field { margin-block: .25rem; font-size: .9375rem; }
+.instruction-dialog .extraction-field > small { font-size: .8125rem; }
+.instruction-dialog input, .instruction-dialog textarea { font-size: 1rem; }
+.instruction-dialog .extraction-field select, .instruction-dialog .extraction-row select { font-size: .875rem; min-height: 40px; }
+.instruction-dialog .extraction-row input { height: 40px; font-size: .9375rem; }
+.instruction-dialog .extraction-rows { gap: .75rem; }
+.instruction-dialog .extraction-checks { display: grid; gap: .75rem; font-size: .9375rem; }
+.instruction-dialog .extraction-checks label { align-items: flex-start; line-height: 1.7; }
+.instruction-dialog .extraction-checks input { width: 1rem; height: 1rem; margin-top: .25rem; }
+.instruction-draft-note { font-size: .8125rem; line-height: 1.8; color: var(--muted-foreground); }
+.instruction-dialog [data-slot="dialog-footer"] { border-top: 1px solid var(--border); padding-top: 1rem; }
+.instruction-property-search { margin-bottom: .85rem; max-width: 420px; font-size: .9375rem; }
+.instruction-property > h3 { margin: 0; }
+.instruction-property > h3 > button { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; width: 100%; padding: .9rem 1rem; font-size: .9375rem; text-align: left; }
+.instruction-property > h3 > button > strong { flex: 1; }
+.instruction-property .extraction-route, .instruction-property .neutral-badge { font-size: .8125rem; }
+.instruction-property > div > .extraction-property-body { padding-top: 1rem; }
+.instruction-keys { display: grid; justify-items: stretch; gap: .75rem; }
+.instruction-keys > button { justify-self: start; }
+.instruction-keys .extraction-card-block { padding: 0; margin: 0; }
+.instruction-keys h3 > button { display: flex; justify-content: space-between; align-items: center; width: 100%; gap: .75rem; padding: .8rem; text-align: left; font-size: .9375rem; }
+.instruction-keys .extraction-card-block > div { padding: 0 .8rem .8rem; }
+.instruction-group button:focus-visible, .instruction-property h3 button:focus-visible, .instruction-keys h3 button:focus-visible, .instruction-example summary:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; border-radius: .4rem; }
+@media (max-width: 680px) {
+  .instruction-group h3 > button { flex-wrap: wrap; gap: .4rem .75rem; padding: .9rem; }
+  .instruction-group h3 > button > span:first-child { flex-basis: calc(100% - 2rem); }
+  .instruction-group h3 > button > svg { order: 1; }
+  .instruction-group-count { flex-basis: 100%; order: 2; }
+  .instruction-row { align-items: flex-start; gap: .6rem; padding: .9rem; }
+  .instruction-row > .instruction-action svg { display: none; }
+  .instruction-row-content > .instruction-summary { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  .instruction-dialog[data-slot="dialog-content"] { width: calc(100vw - 1rem); max-width: calc(100vw - 1rem); max-height: calc(100dvh - 1rem); padding: 1.1rem; }
+  .instruction-dialog .extraction-row { padding: .75rem; border: 1px solid var(--border); border-radius: .4rem; }
+  .instruction-dialog .extraction-row > button { justify-self: end; }
+  .instruction-property > h3 > button > strong { flex-basis: calc(100% - 2rem); }
+  .instruction-property > h3 > button > svg { position: absolute; right: 1rem; top: 1rem; }
+  .instruction-property > h3 > button { position: relative; }
+}

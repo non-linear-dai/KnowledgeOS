@@ -404,10 +404,10 @@ class SemanticContract:
             literal = json.dumps(value, ensure_ascii=False, sort_keys=True)
         return Literal(literal, datatype=DATATYPES[typ], normalize=False)
 
-    def validate_document(self, document, assertions):
+    def validate_document(self, document, assertions, *, shapes=None):
         from pyshacl import validate
         graph = self.document_graph(document, assertions)
-        conforms, report, _ = validate(graph, shacl_graph=self.shapes(), inference="none",
+        conforms, report, _ = validate(graph, shacl_graph=self.shapes() if shapes is None else shapes, inference="none",
                                       advanced=False, js=False, do_owl_imports=False, inplace=False)
         issues = []
         if not isinstance(report, Graph):

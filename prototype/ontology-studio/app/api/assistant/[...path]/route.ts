@@ -9,7 +9,7 @@ type RouteContext = { params: Promise<{ path?: string[] }> };
 // submitted through the KnowledgeOS proxy with the user's own token.
 const allowedRoutes: Record<string, Set<string>> = {
   GET: new Set(["/v1/assistant/status"]),
-  POST: new Set(["/v1/assistant/suggest"]),
+  POST: new Set(["/v1/assistant/suggest", "/v1/assistant/extract"]),
 };
 
 function json(status: number, body: Record<string, unknown>) {
@@ -40,7 +40,8 @@ async function forward(request: NextRequest, context: RouteContext) {
 
   try {
     const body = request.method === "GET" ? undefined : await request.text();
-    if (body && new TextEncoder().encode(body).byteLength > 1_048_576) return json(413, { error: "请求超过 1 MiB" });
+    const limit = path === "/v1/assistant/extract" ? 8 : 1;
+    if (body && new TextEncoder().encode(body).byteLength > limit * 1_048_576) return json(413, { error: `请求超过 ${limit} MiB` });
     const upstream = await fetch(target, {
       method: request.method,
       headers: { Accept: "application/json", ...(authorization ? { Authorization: authorization } : {}),

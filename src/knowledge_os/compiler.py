@@ -39,6 +39,18 @@ class Compiler:
         self.ledger = ledger or Ledger(config)
         self.own_db, self.own_ledger = database is None, ledger is None
         self.audit = Audit(self.db, self.ledger)
+        self._batch_validator = self._batch_shapes = None
+
+    def prepare_validation_batch(self):
+        """Reuse definitions only for an extraction batch with a fixed registry."""
+        schema = self.registry.schemas.get("canonical-node")
+        if schema:
+            cls = jsonschema.validators.validator_for(schema)
+            cls.check_schema(schema)
+            self._batch_validator = cls(schema, format_checker=jsonschema.FormatChecker())
+        if self.registry.semantic_profile["validation"] == "enforce":
+            from .semantic_contract import SemanticContract
+            self._batch_shapes = SemanticContract(self.registry).shapes()
 
     def close(self):
         if self.own_db:
@@ -63,8 +75,13 @@ class Compiler:
         schema = self.registry.schemas.get("canonical-node")
         if schema:
             try:
-                jsonschema.validate({**data, "knowledge": {**data.get("knowledge", {}), "assertions": assertions}}, schema,
-                                    format_checker=jsonschema.FormatChecker())
+                candidate = {**data, "knowledge": {**data.get("knowledge", {}), "assertions": assertions}}
+                if self._batch_validator is None:
+                    jsonschema.validate(candidate, schema, format_checker=jsonschema.FormatChecker())
+                else:
+                    error = jsonschema.exceptions.best_match(self._batch_validator.iter_errors(candidate))
+                    if error is not None:
+                        raise error
             except jsonschema.ValidationError as exc:
                 raise ValidationError(f"{path}: {exc.message}") from exc
         base, knowledge = data.get("base", {}), data.get("knowledge", {})
@@ -223,7 +240,7 @@ class Compiler:
                 raise ValidationError(f"{path}: unknown logic model {model}")
         if self.registry.semantic_profile["validation"] == "enforce":
             from .semantic_contract import SemanticContract
-            report = SemanticContract(self.registry).validate_document(data, assertions)
+            report = SemanticContract(self.registry).validate_document(data, assertions, shapes=self._batch_shapes)
             if not report["conforms"]:
                 raise ValidationError(f"{path}: semantic validation: {report['issues']}")
 

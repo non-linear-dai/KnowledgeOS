@@ -25,7 +25,10 @@ from knowledge_os.service import Service  # noqa: E402
 
 ACTOR = "agent:preview-demo"
 RUN = {"run_id": "preview-demo", "agent": {"platform": "preview", "name": "demo-extractor", "version": "0.1.0"},
-       "skill": {"id": "document-instance-extraction", "version": "1.0.0"}, "stages": [{"id": "fill_fields", "kind": "llm"}]}
+       "skill": {"id": "document-instance-extraction", "version": "1.0.0"}, "stages": [
+           {"id": "fill_fields", "kind": "llm", "tier": "light", "model": {"provider": "demo", "name": "示例模型"},
+            "usage": {"input_tokens": 1400, "cached_input_tokens": 400, "output_tokens": 300,
+                      "cost": "0.0065", "currency": "CNY"}}]}
 
 
 def source_document(document_id, title, texts):

@@ -29,6 +29,7 @@ export function WorkspaceTitleBar({ title, leading, context, children, assistant
 }) {
   return <header className="workspace-titlebar">
     {leading}
+    <span className="workspace-brand" aria-hidden="true">Knowledge<span>OS</span></span>
     <div className="workspace-titlebar-title"><h1>{title}</h1>{context && <><span className="workspace-titlebar-divider" aria-hidden="true">/</span><div className="workspace-titlebar-context">{context}</div></>}</div>
     <div className="workspace-titlebar-actions">
       {children}

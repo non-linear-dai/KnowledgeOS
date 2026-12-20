@@ -10,7 +10,7 @@
 
 ## 1. 定位
 
-KnowledgeOS 负责**契约、验收、沉淀**，Agent 负责**解析与抽取执行**。凡是迁移后必须保持一致的东西（本体、说明卡、术语、值模式、身份规则、规范化、权威策略、验收规则、证据、评测集），都留在 KnowledgeOS；凡是依赖具体模型、解析器、平台的东西（OCR、版面解析、提示词、模型选择、编排、缓存），都放在 Agent。
+KnowledgeOS 负责**契约、验收、沉淀**，Agent 负责编排解析与抽取。Studio 与 MCP 可选用[内置样本验证](extraction-samples.md)做只读解析、生成方案和定向修复。凡是迁移后必须保持一致的东西（本体、说明卡、术语、值模式、身份规则、规范化、权威策略、验收规则、证据、评测集），都留在 KnowledgeOS；外部 Agent 可自行选择专业解析器、识别模型和编排策略。
 
 验收只在 KnowledgeOS 服务端执行。Agent 的自检和核验结论只作参考，不能作为放行依据。
 
@@ -37,6 +37,8 @@ Agent                                         KnowledgeOS
 
 | 端点 | 请求 → 响应 | 权限 |
 |---|---|---|
+| `POST /v2/extraction/samples` | 文件或已解析来源 → 方案草稿、候选、校验与异常分组，8 MiB | propose |
+| `POST /v2/extraction/repair` | 已登记来源的预检提交 → 定向修复和重新验收，8 MiB | extract |
 | `POST /v2/extraction/contract` | `contract_request` → `extraction_contract` | read |
 | `POST /v2/extraction/sources` | `source_document` → `source_receipt` | extract |
 | `POST /v2/extraction/precheck` | `extraction_submission`（precheck）→ `validation_report` | extract |
@@ -45,7 +47,7 @@ Agent                                         KnowledgeOS
 | `GET /v2/extraction/source?id=&version=` | 已登记的来源快照、回执与版本列表 | read |
 | `GET /v2/extraction/feedback?concept=&since=&until=` | 抽取反馈：统计、配置版本对比与改进建议（见第 12 节） | read |
 
-响应沿用 KnowledgeOS 的统一信封，`data` 就是协议消息本身。`sources` 请求体上限 16 MiB（含内联原件），`precheck` 与 `submissions` 上限 8 MiB，其余 1 MiB。生成 ChangeSet 的 `submissions` 返回 201。
+响应沿用 KnowledgeOS 的统一信封，`data` 就是协议消息本身。`sources` 请求体上限 16 MiB（含内联原件），`samples`、`repair`、`precheck` 与 `submissions` 上限 8 MiB，其余 1 MiB。生成 ChangeSet 的 `submissions` 返回 201。
 
 CLI 对应命令：`extract-v2-contract --request`、`extract-v2-instructions --request [--stage]`、`extract-v2-feedback [--concept --since --until]`、`extract-v2-register --source-document --actor`、`extract-v2-precheck --submission`、`extract-v2-submit --submission --actor`、`extract-v2-queue`。
 
@@ -65,6 +67,8 @@ JSON Schema 只约束结构。以下语义规则由 KnowledgeOS 执行，并以 
 
 4. 锚点的块存在，`0 ≤ start < end ≤ len(text)`，并且 `quote == text[start:end]`，偏移按 Unicode 码点计算（`ANCHOR_BLOCK_UNKNOWN`、`ANCHOR_OUT_OF_RANGE`、`QUOTE_MISMATCH`）。契约 `acceptance.quote_match` 为 `normalized_exact` 时，NFKC 加空白折叠后能匹配、且匹配位置与声明的 `[start, end)` 有重叠的锚点也可接受，报 `QUOTE_NORMALIZED_MATCH` 警告，并以服务端重算的偏移保存；规范化只修正偏移，不会把锚点挪到块内其他位置。
 5. 每个字段、关系、规则信号都必须有自己的证据。`value.raw` 必须包含在某个 `role=value` 的引文中；没有标注角色的锚点视为 `value`（`VALUE_NOT_IN_EVIDENCE`）。
+
+表格证据需满足单元格坐标、行标签或表头与实例归属，错位报 `TABLE_EVIDENCE_MISMATCH`。来源块已提供的识别置信度低于 `acceptance.min_confidence` 时，该锚点报 `RECOGNITION_UNRELIABLE`，模型自报分数不能覆盖。
 
 **结构与引用**
 
@@ -97,7 +101,7 @@ JSON Schema 只约束结构。以下语义规则由 KnowledgeOS 执行，并以 
 
 ## 7. 来源版本与增量
 
-新版本登记时，KnowledgeOS 按块文本哈希、`heading_path`、块类型和顺序与上一版本（`previous_version`，省略时取最近登记的版本）对齐，得出新增、删除、修改的块；修改块先按相同 ID、再按相同标题路径、父块和表格位置配对。块 ID 不要求跨版本稳定。证据锚点落在被删除或修改块上、且经 `propose` 进入提案的事实，列入 `facts_at_risk`，并进入复核队列（`extraction_fact_at_risk`）。同一版本重复登记相同内容是幂等的；内容不同则拒绝，须登记新版本。
+新版本登记时，KnowledgeOS 按文本、标题路径、类型、空间和时间定位、识别质量及表格上下文与上一版本（`previous_version`，省略时取最近登记的版本）对齐，得出新增、删除、修改的块；修改块先按相同 ID、再按相同标题路径、父块和表格位置配对。块 ID 不要求跨版本稳定。单元格按表格、行列、合并跨度及所在行摘要比较。表头变化会使表内数据重新参与抽取。证据锚点落在被删除或修改块上、且经 `propose` 进入提案的事实，列入 `facts_at_risk`，并进入复核队列（`extraction_fact_at_risk`）。同一版本重复登记相同内容是幂等的；内容不同则拒绝，须登记新版本。
 
 ## 8. 与 v1 的关系
 
@@ -194,4 +198,14 @@ v1 端点保持可用。待现有 Agent 迁移完成后，再评估是否弃用 
 - 证据库的存储后端：当前原件字节存于 state 库（随成对备份），大文件和对象存储尚未支持。
 - 实体词典较大时的增量同步方式（当前为按 ID 排序的偏移分页）。
 - 是否允许 KnowledgeOS 基于原件独立重新解析，以抽查 Agent 提交的块结构。
-- 评测集（`evaluation.gold_set`）的存放与评分执行。
+- 离线标注集与评分执行已提供，见 [抽取离线评测](extraction-evaluation.md)；企业代表性标注集、关系/规则召回评分与在线门禁仍待后续迭代。
+
+### 审核反馈、回放和运行成本
+
+在「抽取配置 → 反馈」中查看审核结果、建议与用量。系统按提交主体、提交摘要、实例局部编号和关联变更单匹配当前审核状态。只有退回或拒绝且备注明确指向一种已知原因时，才建议加入固定边界说明。审核文本不直接进入说明卡，不据此改写字段映射。多种原因或无法归类的退回单独计数。说明卡已有相同提示时建议标为已解决，效果仍需新候选确认。
+
+- `POST /v2/extraction/assets/preview` 增加 `replay: true`。草稿通过结构校验后，在最近 120 次提交中按契约范围找至多 12 个不同的文档版本，每个版本取最近可用提交。超出 200 万字符的块快照、摘要异常或无法兼容当前配置的记录跳过。两轮都用当前知识库，仅替换草稿配置。以相同的实例、属性和字段序号比较通过、丢失、改值、身份和待核对项，并重新匹配表格和键值对。新增待核对项单列。结果为 `no_samples`、`compared` 或 `review`。不调用外部模型，不更新提案和队列。回放不能度量提示词改进或充当人工标注，真实准确率请用[离线评测](extraction-evaluation.md)。
+- MCP 的 `extraction_feedback` 支持 concept、since、until。`extraction_optimize` 按 concept 合并已发布说明卡的改进建议，自动递增修订版本并预览回放。默认只读，授权后带 dry_run=false、base_revision、reason 可提交高风险 ChangeSet。缺少对照样本时不会自动提交边界修改。自动提案遇到丢失、改值、既有待核对项或身份变化时中止。审核和发布权限不变。
+- `POST /v2/extraction/samples` 与 MCP 的 `extraction_sample` 可选 `reuse_parse: true`。文件解析结果按账号、扩展名、内容哈希和解析器版本隔离，服务内存最多 16 MiB，5 分钟内复用。默认关闭，不缓存原件、外部来源或审核决定，每次按当前定义重新匹配与验证。可选 models 对象按 light、reasoning、vision、speech 传宿主模型名。model_block_budget 默认 128，可设置 0 至 1000。execution_plan 给出非重叠的异常块分工，缺能力和超预算的块列在 deferred 中。宿主负责实际调度。
+- `POST /v2/extraction/reuse` 需 extract 权限。按提交格式提供 source、contract、run。只查本账号同一来源版本最近一次已通过预检的提案。契约、内容、当前指纹、Agent、Skill 包、解析设置、模型版本、提示词和参数均须匹配。版本缺失、含人工阶段、提案退回、当前预检失败或存在冲突时不复用。命中只返回候选与新预检结果，并列出已有提案，避免重复推理和提交。
+- run.stages 可选 tier、usage。例 `{"input_tokens":1400,"cached_input_tokens":400,"output_tokens":300,"cost":"0.0065","currency":"CNY"}`。费用为阶段总额，缓存词元已计入输入。按主体、文档版本和 run_id 去重，按阶段类别、层级、模型及版本汇总，自报费用按币种用十进制独立累计。没有上报的费用单独统计覆盖率。概念筛选保留相关运行的全部费用，不能累加跨概念报表。

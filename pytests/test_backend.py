@@ -15,7 +15,7 @@ import pytest
 from knowledge_os.api import AccessControl, KnowledgeServer
 from knowledge_os.cli import _command, local_dev_access_control, parser
 from knowledge_os.connector import Connector
-from knowledge_os.core import AuthenticationError, ConflictError, IntegrityError, ValidationError
+from knowledge_os.core import AuthenticationError, AuthorizationError, ConflictError, IntegrityError, ValidationError
 from knowledge_os.core import digest
 from knowledge_os.core import check_schema
 from knowledge_os.governance import ChangePlan
@@ -85,7 +85,13 @@ def test_dev_server_uses_explicit_loopback_admin_token():
     principal = auth.authenticate("Bearer local-admin-token")
     assert principal == {"id": "local:admin", "roles": ["admin"]}
     auth.authorize(principal, "publish")
-    assert auth.authenticate("Bearer local-reviewer-token") == {"id": "local:reviewer", "roles": ["admin"]}
+    reviewer = auth.authenticate("Bearer local-reviewer-token")
+    assert reviewer["id"] == "local:reviewer"
+    for permission in ("read", "review", "template_review"):
+        auth.authorize(reviewer, permission)
+    for permission in ("manage", "publish", "template_publish", "propose", "template_edit"):
+        with pytest.raises(AuthorizationError):
+            auth.authorize(reviewer, permission)
     with pytest.raises(AuthenticationError, match="invalid Bearer token"):
         auth.authenticate("Bearer another-token")
 

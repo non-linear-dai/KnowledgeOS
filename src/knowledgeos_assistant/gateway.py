@@ -1,11 +1,12 @@
 """Assistant gateway: orchestrate context → model → validation → KnowledgeOS dry run.
 
     POST /v1/assistant/suggest   {task, input}   -> suggestion (never written anywhere)
+    POST /v1/assistant/extract   file -> read-only Agent rehearsal through MCP
     GET  /v1/assistant/status                    -> provider configuration (no secrets)
     GET  /health
 
 The caller's ``Authorization: Bearer`` token is forwarded to KnowledgeOS for
-every call, so the kernel authorizes context reads and dry runs as that user.
+authoring and identity checks. Extraction itself uses the Agent’s credential.
 The gateway keeps no state besides a per-token rate limiter and logs only task,
 duration and token counts — never prompts, drafts or tokens.
 """
@@ -55,7 +56,8 @@ class KernelClient:
                                                   **({"Content-Type": "application/json"} if data else {})})
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                return json.loads(response.read().decode("utf-8"))["data"]
+                payload = json.loads(response.read().decode("utf-8"))
+                return payload if path == "/v1/session" else payload["data"]
         except urllib.error.HTTPError as exc:
             try:
                 message = json.loads(exc.read().decode("utf-8")).get("error") or f"HTTP {exc.code}"
@@ -147,7 +149,30 @@ class Assistant:
         self._calls, self._lock = {}, threading.Lock()
 
     def status(self):
-        return {"version": __version__, "tasks": list(TASKS), **self.config.describe()}
+        return {"version": __version__, "tasks": list(TASKS), **self.config.describe(),
+                "extraction": {"configured": self.config.extraction_ready,
+                               "agent_configured": bool(self.config.extractor_token),
+                               "light_model": self.config.light_model or self.config.model,
+                               "max_calls": self.config.extraction_calls}}
+
+    def extract(self, token, body):
+        # The browser authorizes a preview, never a proposal or an arbitrary tool.
+        from knowledgeos_extractor.client import ExtractionError
+        from knowledgeos_extractor.runner import Runner
+        if not self.config.extraction_ready:
+            raise GatewayError("请先配置模型与抽取 Agent，并启用样本处理", 503, "EXTRACTION_DISABLED")
+        if set(body) - {"filename", "content_base64", "concept", "reuse_parse"}:
+            raise GatewayError("预演只接收样本文件和概念")
+        self._limit(token)
+        session = self.kernel_factory(token).call("GET", "/v1/session")
+        if session.get("kind") != "human" or "propose" not in session.get("permissions", []):
+            raise GatewayError("请使用有提案权限的 Agent 负责人账号", 403)
+        try:
+            runner = Runner(self.config, owner=session["principal"])
+            result, _ = runner.run(body)
+            return result
+        except ExtractionError as exc:
+            raise GatewayError(str(exc), exc.status, "EXTRACTION_FAILED") from exc
 
     def _limit(self, token):
         key = hashlib.sha256(token.encode()).hexdigest()
@@ -252,7 +277,7 @@ class AssistantHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
-        if path != "/v1/assistant/suggest":
+        if path not in ("/v1/assistant/suggest", "/v1/assistant/extract"):
             self._send(404, {"error": "route not found"})
             return
         token = self.headers.get("Authorization") or ""
@@ -261,12 +286,16 @@ class AssistantHandler(BaseHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get("Content-Length") or 0)
-            if not 0 < length <= 1_048_576:
-                raise GatewayError("请求体须为 1 MiB 以内的 JSON", 413 if length else 422)
+            limit = 8 if path == "/v1/assistant/extract" else 1
+            if not 0 < length <= limit * 1_048_576:
+                raise GatewayError(f"请求体须为 {limit} MiB 以内的 JSON", 413 if length else 422)
             body = json.loads(self.rfile.read(length))
             if not isinstance(body, dict):
                 raise GatewayError("请求体必须是 JSON 对象")
-            result = self.server.assistant.suggest(token, body.get("task"), body.get("input") or {})
+            if path == "/v1/assistant/extract":
+                result = self.server.assistant.extract(token, body)
+            else:
+                result = self.server.assistant.suggest(token, body.get("task"), body.get("input") or {})
             self._send(200, {"data": result})
         except GatewayError as exc:
             self._send(exc.status, {"error": str(exc), **({"code": exc.code} if exc.code else {}), **({"detail": exc.detail} if exc.detail else {})})

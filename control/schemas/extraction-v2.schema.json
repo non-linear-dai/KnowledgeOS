@@ -139,7 +139,7 @@
             "VALUE_NOT_IN_EVIDENCE", "VALUE_UNPARSEABLE", "UNIT_NOT_ALLOWED", "ENUM_NOT_ALLOWED", "AGENT_HINT_MISMATCH",
             "REQUIRED_MISSING", "IDENTITY_AMBIGUOUS", "IDENTITY_NOT_IN_EVIDENCE",
             "CONNECTOR_AUTHORITY_REQUIRED", "AUTHORITY_UNVERIFIED", "CONSTRAINT_VIOLATION", "VALUE_CONFLICT",
-            "CONFIDENCE_BELOW_THRESHOLD", "OTHER"
+            "CONFIDENCE_BELOW_THRESHOLD", "TABLE_EVIDENCE_MISMATCH", "RECOGNITION_UNRELIABLE", "OTHER"
           ]
         },
         "severity": { "enum": ["error", "warning", "info"] },
@@ -205,6 +205,26 @@
                   "version": { "type": "string" }
                 },
                 "additionalProperties": false
+              },
+              "tier": { "enum": ["light", "reasoning", "vision", "speech"] },
+              "usage": {
+                "type": "object", "additionalProperties": false,
+                "anyOf": [{"required": ["input_tokens", "output_tokens"]}, {"required": ["cost", "currency"]}],
+                "allOf": [
+                  {"anyOf": [{"required": ["input_tokens", "output_tokens"]}, {"not": {"anyOf": [
+                    {"required": ["input_tokens"]}, {"required": ["output_tokens"]}, {"required": ["cached_input_tokens"]}
+                  ]}}]},
+                  {"anyOf": [{"required": ["cost", "currency"]}, {"not": {"anyOf": [
+                    {"required": ["cost"]}, {"required": ["currency"]}
+                  ]}}]}
+                ],
+                "properties": {
+                  "input_tokens": { "type": "integer", "minimum": 0, "maximum": 1000000000000 },
+                  "cached_input_tokens": { "type": "integer", "minimum": 0, "maximum": 1000000000000 },
+                  "output_tokens": { "type": "integer", "minimum": 0, "maximum": 1000000000000 },
+                  "cost": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,11})([.][0-9]{1,12})?$" },
+                  "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }
+                }
               },
               "prompt_hash": { "$ref": "#/$defs/Sha256" },
               "parameters_hash": { "$ref": "#/$defs/Sha256" },

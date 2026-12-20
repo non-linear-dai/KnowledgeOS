@@ -135,6 +135,7 @@ ASSISTANT_MODE="演示模式（固定样例，不调用模型）"
   [ -f "$ASSISTANT_ENV" ] && . "$ASSISTANT_ENV"
   set +a
   export KNOWLEDGEOS_API_BASE_URL="http://127.0.0.1:$API_PORT"
+  export KNOWLEDGEOS_MCP_BASE_URL="http://127.0.0.1:$MCP_PORT"
   export KNOWLEDGEOS_ASSISTANT_PROVIDER="${KNOWLEDGEOS_ASSISTANT_PROVIDER:-demo}"
   exec "$ROOT/.venv/bin/knowledgeos-assistant" --port "$ASSISTANT_PORT"
 ) > "$LOGS/assistant.log" 2>&1 &
@@ -179,9 +180,10 @@ cat <<EOF
 
 ✅ 预览已就绪
    地址：$URL
-   登录：点击左下角「账户与连接」
+   登录：在 KnowledgeOS 统一登录页输入用户名和密码
      首次使用：创建本机所有者账号（用户名 + 密码），之后用它登录、审核与审批
-     开发凭证（仍可用）：local-admin-token / local-reviewer-token（选择“使用访问凭证”）
+     选择「使用访问凭证」可用本机开发账号：local-admin-token（管理员）或 local-reviewer-token（审核员）
+     切换账号：左下角「账户与连接」→「退出登录」
    Agent 接入：左侧「Agent 管理」登记 Agent、签发凭证，复制 Claude Code / Claude 桌面版 / Cursor / Kimi Code / Codex 的配置
      MCP 服务：http://127.0.0.1:$MCP_PORT/mcp（仅本机）
    编写助手：$ASSISTANT_MODE

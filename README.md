@@ -20,7 +20,8 @@ Cost analysis, industry research, project management, and future domains all use
 - Hot/Warm/Cold assertion classification
 - Source references, Tier A/B/C provenance checks, review queue, and maintenance priority
 - Generic NDJSON enterprise connector with canonical mapping (no Markdown copy)
-- Structured source envelopes and compatibility contracts for external Agent/Skill adapters; KnowledgeOS itself does not provide multimodal extraction UI or media extraction
+- [Model-backed extraction host](docs/extraction-agent.md) with bounded repair, verification and reviewed changes through MCP
+- Structured source envelopes for external Agent/Skill adapters and [read-only file rehearsals](docs/extraction-samples.md) in Studio and MCP
 - Ontology-derived validation for externally proposed structured candidates, with evidence checks and no implicit writes
 - Extraction protocol v2 server side: registry-generated extraction contracts, versioned source registration with block diffs and facts-at-risk, deterministic Chinese-aware value normalization, field-level evidence acceptance, governed ChangeSet proposals, and pending-verification/draft/rule-signal queues (`/v2/extraction/*`)
 - Authenticated, role-authorized domain-independent Knowledge API and HTTP server
@@ -73,7 +74,7 @@ Start the local API:
 knowledgeos dev-serve --port 8787
 ```
 
-`dev-serve` always binds `127.0.0.1` and accepts the development-only admin token `local-admin-token`. It also accepts `local-reviewer-token` as a distinct reviewer identity for testing high-risk ChangeSets. These keys remain available after restarting the local API. For a separately configured server, use:
+`dev-serve` always binds `127.0.0.1` and accepts the development-only admin token `local-admin-token`. It also accepts `local-reviewer-token` for independent reviews of ordinary and template ChangeSets. This reviewer can read and review. Use the admin account to apply and publish approved changes. These keys remain available after restarting the local API. For a separately configured server, use:
 
 ```bash
 export KNOWLEDGEOS_AUTH_MODE=required
@@ -91,7 +92,7 @@ Runtime databases are created in `runtime/` and intentionally ignored by Git. Th
 knowledgeos rebuild
 ```
 
-Studio users sign in using their own backend bearer token. The proxy forwards that identity; there is no shared privileged Studio token. Tokens are held in page memory only. Demo mode requires an explicit user action and is separate from connection failure.
+All Studio workspaces share one sign-in screen. Use a local account or select “使用访问凭证” to enter a personal token. The Studio proxy forwards each user's own credential. The navigation and page guards use effective permissions from `/v1/session`, and the API checks each request. Tokens stay in page memory, so reloading ends the browser session.
 
 For an offline, checksummed backup, stop API/CLI writers and run `knowledgeos backup <new-backup-directory>`. Restore the matching Git-authored checkout into a separate workspace with an empty runtime, then run `knowledgeos restore <backup-directory>`, `knowledgeos rebuild`, and `knowledgeos verify-ledger`. Restore refuses to overwrite existing databases. On Windows, quote paths containing spaces.
 
@@ -113,9 +114,10 @@ docs/         Architecture decisions and implementation mapping
 prototype/    KnowledgeOS structure and governance control panel
 ```
 
-See [docs/architecture-v3.md](docs/architecture-v3.md) for the frozen design-to-code mapping and [docs/contracts.md](docs/contracts.md) for authoring and API contracts.
+See [docs/architecture.md](docs/architecture.md) for the reviewed current architecture and [docs/architecture.html](docs/architecture.html) for its offline HTML view. Edit `docs/architecture.model.json`, then run `python scripts/generate_architecture.py` and `python scripts/generate_architecture.py --check` after architectural changes. Historical [docs/architecture-v3.md](docs/architecture-v3.md) retains the frozen design-to-code mapping; [docs/contracts.md](docs/contracts.md) describes authoring and API contracts.
 See [docs/extraction.md](docs/extraction.md) for the compatibility protocol used by external extraction Agents and Skills; it is not a KnowledgeOS Studio product page.
 See [docs/extraction-v2.md](docs/extraction-v2.md) for extraction protocol v2: contract, source registration, acceptance rules, normalization, proposals and queues, with a worked example in `docs/examples/extraction-v2/`.
+See [docs/extraction-evaluation.md](docs/extraction-evaluation.md) for offline gold-set scoring of saved Agent submissions, reproducible Git-only precheck and CI quality thresholds. The bundled synthetic suite validates the scorer, not real-world Agent quality.
 See [docs/agent-service.md](docs/agent-service.md) for the Agent/LLM request, tool, grounding, and response protocol.
 See [docs/authoring-assistant.md](docs/authoring-assistant.md) for model-assisted authoring in Studio: the deterministic `/v1/authoring` contract (context, standard instructions, dry-run checks), the optional `knowledgeos-assistant` gateway, and how assistant-written drafts stay inside ChangeSet review. The kernel itself never calls a model.
 

@@ -48,6 +48,8 @@ Codex ────────┘ knowledgeos-mcp --stdio  │ 不调用模型�
 | 本体 | `ontology_catalog`（概念/关系/属性摘要与中文叫法）、`ontology_definition` |
 | 知识读取 | `search_knowledge`、`get_entity`、`get_neighbors`、`get_context`、`explain`、`calculate` |
 | 起草 | `authoring_context`、`authoring_check`（与 Studio 编写助手同一套说明与确定性检查） |
+| [审核反馈与历史回放](extraction-v2.md) | `extraction_feedback`、`extraction_optimize`（默认起草与回放，授权后可提交变更单） |
+| [文件试算和定向修复](extraction-samples.md) | `extraction_sample`、`extraction_repair`、`extraction_reuse`、`extraction_recipe`（默认只验证，显式提交才创建方案 ChangeSet） |
 | 提案（均为待审核 ChangeSet） | `ontology_request` → `ontology_submit`、`logic_submit`、`extraction_contract` / `extraction_register_source` / `extraction_submit` |
 | 跟踪 | `my_changesets`、`list_events`（游标增量读取提案、审核、发布事件） |
 

@@ -3,10 +3,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url), ts = require('typescript');
-const source = readFileSync(new URL('../app/templates/measurement-batch.ts', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../app/measurement-batch.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const compiledModule = { exports: {} }; new Function('exports', 'module', compiled)(compiledModule.exports, compiledModule);
 const { createMeasurementBatch } = compiledModule.exports;
+test('ontology node observers mount inside the frame-batched measurement boundary', () => {
+  const page = readFileSync(new URL('../app/ontology-workspace.tsx', import.meta.url), 'utf8');
+  assert.match(page, /<MeasurementBoundary>\s*<ReactFlow<StudioNode, StudioEdge>[\s\S]*?<\/ReactFlow>\s*<\/MeasurementBoundary>/);
+});
 function fixture(apply) {
   const callbacks = new Map(); let index = 0;
   const batch = createMeasurementBatch(apply, callback => { callbacks.set(++index, callback); return index; }, id => callbacks.delete(id));

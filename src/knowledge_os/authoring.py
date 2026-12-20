@@ -479,7 +479,9 @@ class Authoring:
                 samples.extend({"concept": concept, "predicate": item["predicate"], "raw": raw} for raw in item.get("raw_values") or [] if raw)
             elif item["kind"] in ("enum_alias", "value_format") and item.get("predicate"):
                 samples.append({"concept": concept, "predicate": item["predicate"], "raw": item["text"]})
-        preview = engine.asset_preview("card", card, samples=samples[:50])
+        preview = engine.asset_preview("card", card, samples=samples[:50], replay=True)
+        if preview.get("replay", {}).get("status") == "review":
+            issues.append(_issue("error", "REGRESSION_FAILED", "历史回放发现字段、映射、身份或核对路径变化，请根据回放差异修正草稿"))
         analysis["preview"] = {key: value for key, value in preview.items() if key != "instructions"}
         for message in preview.get("errors", []):
             issues.append(_issue("error", "INVALID_CARD", message))

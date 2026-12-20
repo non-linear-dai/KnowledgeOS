@@ -14,9 +14,10 @@ export function CardAssistant({ target, onClose, canPropose, onAdopt }: { target
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [suggestion, setSuggestion] = useState<Suggestion<CardOutput> | null>(null);
   const controller = useRef<AbortController | null>(null);
+  const suggestionIds = target?.suggestionIds.join(",");
   // Each target starts a fresh drafting session.
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setSuggestion(null); setError(""); }, [target?.concept, target?.suggestionIds.join(",")]);
+  useEffect(() => { setSuggestion(null); setError(""); }, [target?.concept, suggestionIds]);
   useEffect(() => () => controller.current?.abort(), []);
   async function generate() {
     if (!target) return;

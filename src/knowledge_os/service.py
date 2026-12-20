@@ -597,6 +597,14 @@ class Service:
             if base_revision and base_revision not in (revision, self.registry.fingerprint):
                 raise ConflictError("proposal baseline has changed; refresh and merge your draft")
             expected = plan.expectation(target_source, patch, operations)
+            # Check after the idempotency lookup so retries can retrieve existing
+            # ChangeSets. Both the generic and extraction-specific APIs come here.
+            if (isinstance(patch, dict) and patch.get("op") == "extraction_asset"
+                    and (actor.startswith("agent:") or self.participants.kind(actor) == "agent")):
+                from .extraction_v2 import ExtractionV2
+                preview = ExtractionV2(self).asset_preview(patch["kind"], patch["document"], replay=True)
+                if not preview["valid"] or preview["replay"]["status"] == "review":
+                    raise ValidationError("自动提案未通过配置检查或历史回放，请修正后重试")
             if plan.revision(target_source) != revision:
                 raise ConflictError("source changed while preparing proposal")
             self.db.write("""INSERT INTO changeset(id,actor,title,target_source,risk,status,patch_json,operations_json,reason,created_at,base_revision,expected_json,request_key,extraction_json,proposal_metadata_json)
@@ -1048,11 +1056,23 @@ class Service:
                                        "write_performed": bool(data.get("changesets"))},
                         traces=[submission["source"]["document_id"]])
 
+    def extraction_v2_reuse(self, request, actor):
+        from .extraction_runtime import reuse_candidates
+        return envelope(reuse_candidates(self._extraction_v2(), request, actor), quality={"write_performed": False})
+
     def extraction_v2_assets(self):
         return envelope(self._extraction_v2().assets(), source={"class": "git_authored", "roots": ["control/extraction/v2"]})
 
-    def extraction_v2_asset_preview(self, *, kind, document, samples=None, sample_text=None):
-        return envelope(self._extraction_v2().asset_preview(kind, document, samples=samples, sample_text=sample_text),
+    def extraction_v2_sample(self, request, *, parsed=None):
+        from .extraction_samples import rehearse
+        return envelope(rehearse(self._extraction_v2(), request, parsed), quality={"preview_only": True, "write_performed": False})
+
+    def extraction_v2_repair(self, submission):
+        from .extraction_samples import repair
+        return envelope(repair(self._extraction_v2(), submission), quality={"preview_only": True, "write_performed": False})
+
+    def extraction_v2_asset_preview(self, *, kind, document, samples=None, sample_text=None, replay=False):
+        return envelope(self._extraction_v2().asset_preview(kind, document, samples=samples, sample_text=sample_text, replay=replay),
                         quality={"preview_only": True, "write_performed": False})
 
     def extraction_v2_asset_propose(self, *, kind, document, reason, actor, base_revision=None, idempotency_key=None, assistance=None):

@@ -44,18 +44,32 @@ test('review actions announce a change so the navigation count refreshes', () =>
   assert(source('../app/changesets/changesets-workspace.tsx').match(/announceReviewChange\(\)/g).length >= 2, 'decisions and batch review both announce');
 });
 
-test('signing in happens only in the shared account dialog', () => {
-  for (const file of ['../app/ontology-workspace.tsx', '../app/instances/instances-workspace.tsx', '../app/templates/template-workspace.tsx']) {
-    const page = source(file);
-    assert(!page.includes('个人访问凭证'), `${file} must not render its own credential form`);
-    assert(!/setSessionToken\(token(Input)?\)/.test(page), `${file} must not sign in by itself`);
+test('one product login gates the shell before any workspace can mount', () => {
+  const session = source('../app/workspace-session.tsx');
+  assert.match(session, /if \(!session\) return <ProductLogin/);
+  assert.match(session, /<Context.Provider key=\{key\}/);
+  assert.match(source('../app/product-login.tsx'), /个人访问凭证/);
+  assert.doesNotMatch(source('../app/account-dialog.tsx'), /signIn|setupOwner|setSessionToken/);
+  for (const file of ['ontology-workspace', 'instances/instances-workspace', 'templates/template-workspace',
+    'rules/rules-workspace', 'agents/agents-workspace', 'changesets/changesets-workspace', 'extraction/extraction-workspace']) {
+    assert.doesNotMatch(source(`../app/${file}.tsx`), /SignInPrompt|SignInButton|ConnectionForm|loadSession\(|setSessionToken|setAccountOpen|enterDemo/, file);
   }
-  assert(source('../app/account-dialog.tsx').includes('个人访问凭证'), 'access tokens remain available in the account dialog');
-  for (const file of ['../app/instances/instances-workspace.tsx', '../app/templates/template-workspace.tsx', '../app/extraction/extraction-workspace.tsx', '../app/changesets/changesets-workspace.tsx', '../app/agents/agents-workspace.tsx']) {
-    assert(source(file).includes('<SignInPrompt'), `${file} offers the shared sign-in prompt`);
+});
+
+test('navigation and direct URLs respect effective permissions, including restricted credentials', () => {
+  const { canAccessWorkspace, workspaceForPath, workspaces } = navigation;
+  for (const item of workspaces) {
+    assert.equal(canAccessWorkspace(item.id, []), false);
+    assert.equal(canAccessWorkspace(item.id, ['read']), item.id !== 'agents');
+    assert.equal(canAccessWorkspace(item.id, ['read', 'manage']), true);
   }
-  assert(source('../app/ontology-workspace.tsx').includes('onClick={() => setAccountOpen(true)}>登录</Button>'));
-  assert(source('../app/rules/rules-workspace.tsx').includes('<SignInButton />'));
+  assert.equal(canAccessWorkspace(workspaceForPath('/agents/'), ['read', 'review', 'template_review']), false);
+  assert.equal(canAccessWorkspace(workspaceForPath('/agents'), ['manage']), false);
+  assert.equal(canAccessWorkspace(workspaceForPath('/inbox'), ['read']), true);
+  const shell = source('../app/workspace-shell.tsx');
+  assert.match(shell, /canAccessWorkspace\(requested, session.permissions\)/);
+  assert.match(shell, /accessible.filter\(workspace => workspace.group/);
+  assert.match(shell, /accessible.filter\(\(\{ id \}\) => id !== "overview"/);
 });
 
 test('the whiteboard keeps one add action and one combined view control', () => {
@@ -65,6 +79,23 @@ test('the whiteboard keeps one add action and one combined view control', () => 
   assert(!page.includes('aria-label="选择工作领域"'), 'work domain moved into the view control');
   assert(page.includes('aria-label="视图与筛选"'));
   assert(!page.includes('domainOpen'));
+});
+
+test('ontology card click and Enter focus relationships while modifier clicks preserve multi-selection', () => {
+  const page = source('../app/ontology-workspace.tsx');
+  const keyboard = page.slice(page.indexOf('onKeyDownCapture='), page.indexOf('onNodeClick='));
+  const click = page.slice(page.indexOf('onNodeClick='), page.indexOf('onNodeDragStop='));
+  assert.match(keyboard, /event\.key === "Enter"[\s\S]*selectDefinition\(target\.dataset\.id\)/);
+  assert.match(click, /if \(event\.metaKey \|\| event\.ctrlKey \|\| event\.shiftKey\) return;[\s\S]*selectDefinition\(node\.id\)/);
+  assert.match(page, /const selectDefinition = [^}]*inspectDefinition\(id\)[\s\S]*?setFocusMode\(true\)/);
+});
+
+test('leaving ontology focus gives viewport restoration priority over the inspector reveal', () => {
+  const page = source('../app/ontology-workspace.tsx');
+  const navigation = source('../app/board-navigation.tsx');
+  assert.match(page, /useRevealCard\([^;]+String\(panels\.right\), focusMode\)/);
+  assert.match(navigation, /const restoring = wasFocused\.current && !focusMode;/);
+  assert.match(navigation, /if \([^)]*focusMode \|\| restoring\) return;\s*let frame = requestAnimationFrame/);
 });
 
 test('icon-only workspace tools name themselves on hover, with shortcuts where they exist', () => {

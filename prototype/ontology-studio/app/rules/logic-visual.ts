@@ -35,6 +35,16 @@ export function removePath(value: unknown, path: string[]): unknown {
   else result[path[0]] = removePath(result[path[0]], path.slice(1));
   return result;
 }
+// Presentation only. Bindings and compatibility checks keep the registered unit IDs.
+export function portUnit(unit: string) {
+  switch (unit) {
+    case "hour": return "h";
+    case "minute": return "min";
+    case "second": return "s";
+    case "one": return "无量纲";
+    default: return unit;
+  }
+}
 export type Port = { key: string; label: string; path: string[]; type: string; unit?: string };
 export function flattenValues(value: unknown, path: string[] = [], depth = 0): Port[] {
   const row: Port = { key: JSON.stringify(path), label: pathLabel(path), path, type: Array.isArray(value) ? "list" : value !== null && typeof value === "object" ? "object" : typeof value === "boolean" ? "boolean" : "scalar" };
