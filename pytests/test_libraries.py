@@ -109,6 +109,10 @@ def test_three_libraries(workspace):
         def search(query="Orchid"):
             return post("libraries/search", owner, dict(scope=scope, query=query))
         assert len(search()) == 1 and "v7" in str(search())
+        assert not post("libraries/search", owner, dict(scope={"team": team}, query="Orchid Tools", mode="hybrid_research"))
+        assert not post("libraries/search", owner, dict(scope=scope, query="Orchid Tools", type="product"))
+        assert not post("libraries/search", owner, dict(scope=scope, query="Orchid Tools", domain="pm"))
+        assert post("libraries/search", owner, dict(scope=scope, query="Orchid Tools", mode="structured_first"))[0]["library"]["id"] == "personal"
         intent = dict(target="team", target_token=team, id=identifier)
         preview = post("shares/preview", owner, intent)
         assert preview["references"] and not preview["attachments"]

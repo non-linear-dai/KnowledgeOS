@@ -14,7 +14,8 @@ from .core import Config, ConflictError, NotFoundError, Registry, ValidationErro
 from .models import ModelEngine
 from .storage import Audit, Database, Ledger
 from .governance import ChangePlan
-from .semantic import SemanticIndex, MODEL_ID
+from .retrieval import search as retrieve
+from .retrieval.models import LocalModels
 
 
 def envelope(data, *, source=None, temporal=None, quality=None, conflicts=None, gaps=None, traces=None):
@@ -34,6 +35,7 @@ class Service:
         from .agent import AgentService
         from .participants import Participants
         self.agent = AgentService(self)
+        self.retrieval_models = LocalModels()
         self.participants = Participants(self.db)
 
     def close(self):
@@ -291,73 +293,14 @@ class Service:
             events.sort(key=lambda item: -item["sequence"])
         return envelope({"assertions": [decode_assertion(row) for row in self.db.execute(sql, binds)], "events": events[:100]})
 
-    def search(self, query, filters=None, mode="hybrid"):
-        if mode not in ("keyword", "vector", "hybrid", "hybrid_research", "structured_first", "temporal_graph_first"):
-            raise ValidationError(f"unsupported search mode: {mode}")
-        self._refresh_temperatures()
+    def search(self, query, filters=None, mode="hybrid", *, domain=None, as_of=None):
         filters = filters or {}
-        typ = filters.get("type")
-        term = str(query).strip()
-        rows = []
-        if self.db.fts_enabled and term:
-            tokens = re.findall(r"[\w:-]+", term, re.UNICODE)
-            if tokens:
-                match = " OR ".join('"' + token.replace('"', '""') + '"' for token in tokens)
-                try:
-                    sql = "SELECT n.id,n.type,n.label,n.lifecycle,n.source_class,bm25(node_fts) AS keyword_score FROM node_fts JOIN node n ON n.id=node_fts.node_id WHERE node_fts MATCH ?"
-                    binds = [match]
-                    if typ:
-                        sql += " AND n.type=?"
-                        binds.append(typ)
-                    rows = self.db.execute(sql + " ORDER BY keyword_score LIMIT 50", binds)
-                except Exception:
-                    rows = []
-        if not rows:
-            sql = "SELECT id,type,label,lifecycle,source_class FROM node WHERE (instr(lower(label),lower(?)) OR instr(lower(narrative),lower(?)))"
-            binds = [term, term]
-            if typ:
-                sql += " AND type=?"
-                binds.append(typ)
-            rows = self.db.execute(sql + " ORDER BY label LIMIT 50", binds)
-        exact = set()
-        if term:
-            # unicode61 groups adjacent Han characters. Include literal substring
-            # matches in the same policy-filtered projection before rank fusion.
-            body = "f.body" if self.db.fts_enabled else "n.narrative"
-            join = "JOIN node_fts f ON n.id=f.node_id" if self.db.fts_enabled else ""
-            literal = self.db.execute(f"""SELECT n.id,n.type,n.label,n.lifecycle,n.source_class,
-                CASE WHEN lower(n.id)=lower(?) THEN 0 WHEN lower(n.natural_key)=lower(?) THEN 1
-                WHEN lower(n.label)=lower(?) THEN 2
-                WHEN EXISTS(SELECT 1 FROM json_each(n.aliases_json) WHERE lower(value)=lower(?)) THEN 3
-                ELSE 4 END AS identity_rank FROM node n {join}
-                WHERE (? IS NULL OR n.type=?) AND (identity_rank<4 OR instr(lower(n.label),lower(?))
-                OR instr(lower({body}),lower(?))) ORDER BY identity_rank,n.label,n.id LIMIT 50""",
-                (term, term, term, term, typ, typ, term, term))
-            exact = {r["id"] for r in literal}
-            rows = (literal + [r for r in rows if r["id"] not in exact])[:50]
-        semantic = [] if mode == "keyword" or not term else SemanticIndex(self.db).search(term, typ)
-        if mode == "vector":
-            result = semantic
-        elif mode == "keyword":
-            result = rows
-        else:
-            combined = {row["id"]: {**row, "score": 0.55 / (index + 1)} for index, row in enumerate(rows)}
-            for index, row in enumerate(semantic):
-                current = combined.get(row["id"], {})
-                combined[row["id"]] = {**current, **row, "score": current.get("score", 0.0) + 0.45 / (index + 1)}
-            for key in exact:
-                combined[key]["score"] += 1 + (4 - combined[key]["identity_rank"])
-            result = sorted(combined.values(), key=lambda row: -row["score"])[:50]
-        plans = {"keyword": ["fts_or_label"], "vector": ["deterministic_embedding"],
-                 "structured_first": ["structured_identity", "fts", "deterministic_embedding"],
-                 "temporal_graph_first": ["temporal_filter", "graph_context", "fts", "deterministic_embedding"]}
-        from .maintenance import alerts
-        if self.db.first("SELECT 1 FROM review_item WHERE status='open' AND kind='extraction_fact_at_risk' LIMIT 1"):
-            for item in result:
-                if warnings := alerts(self, item["id"]):
-                    item["evidence_alerts"] = warnings
-        return envelope(result, source={"mode": mode, "fts": self.db.fts_enabled, "vector": bool(semantic),
-                                        "vector_model": MODEL_ID, "plan": plans.get(mode, ["fts", "deterministic_embedding", "rank_fusion"])})
+        if not isinstance(filters, dict):
+            raise ValidationError("search filters must be an object")
+        rows, info = retrieve(self, query, filters, mode, domain or filters.get("domain"), as_of or filters.get("as_of"))
+        return envelope(rows, source=info, temporal={"as_of": info["as_of"] or "current"},
+                        gaps=[info["gap"]] if "gap" in info else [],
+                        traces=list(dict.fromkeys(ref for row in rows for ref in row.get("evidence_refs", []))))
 
     def explain(self, target, field_or_assertion=None):
         row = self.db.first("SELECT * FROM assertion WHERE id=?", (field_or_assertion or target,))
@@ -456,17 +399,7 @@ class Service:
                                        output_currency=qualifiers["quote_currency"], governed=True)
         return envelope(result, temporal={"as_of": as_of}, traces=[result["run_id"]])
 
-    def context(self, identifier, *, domain, max_items=25, as_of=None, recorded_as_of=None):
-        pack = self.registry.domain(domain)
-        snapshot = self._snapshots_at(recorded_as_of).get(identifier) if recorded_as_of else None
-        card = (snapshot or {"id": identifier, "knowledge_gaps": ["no_recorded_snapshot"]}) if recorded_as_of else self.get(identifier)["data"]
-        if as_of and not recorded_as_of:
-            historical = self._snapshots_at(as_of).get(identifier)
-            card = {**card, "attrs": historical.get("attrs", {}) if historical else {}}
-            if not historical:
-                card["knowledge_gaps"] = list(dict.fromkeys(card.get("knowledge_gaps", []) + ["historical_attributes_unavailable"]))
-        retrieval = pack.get("retrieval", {})
-        relations = self.neighbors(identifier, retrieval.get("relation_types"), retrieval.get("depth", 1), as_of, recorded_as_of)["data"]
+    def _visible_assertions(self, identifier, as_of=None, recorded_as_of=None, snapshot=None):
         if recorded_as_of:
             instant = self._instant(as_of or recorded_as_of)
             rows = [row for row in (snapshot or {}).get("assertion_history", [])
@@ -482,7 +415,22 @@ class Service:
             rows = self.db.execute("SELECT * FROM assertion WHERE node_id=? AND status='confirmed' AND temperature='hot'", (identifier,))
         assertions = [decode_assertion(row) for row in rows]
         superseded = {item["supersedes"] for item in assertions if item.get("supersedes")}
-        assertions = [item for item in assertions if item["id"] not in superseded]
+        return [item for item in assertions if item["id"] not in superseded]
+
+    def context(self, identifier, *, domain, max_items=25, as_of=None, recorded_as_of=None, predicate=None):
+        pack = self.registry.domain(domain)
+        snapshot = self._snapshots_at(recorded_as_of).get(identifier) if recorded_as_of else None
+        card = (snapshot or {"id": identifier, "knowledge_gaps": ["no_recorded_snapshot"]}) if recorded_as_of else self.get(identifier)["data"]
+        if as_of and not recorded_as_of:
+            historical = self._snapshots_at(as_of).get(identifier)
+            card = {**card, "attrs": historical.get("attrs", {}) if historical else {}}
+            if not historical:
+                card["knowledge_gaps"] = list(dict.fromkeys(card.get("knowledge_gaps", []) + ["historical_attributes_unavailable"]))
+        retrieval = pack.get("retrieval", {})
+        relations = self.neighbors(identifier, retrieval.get("relation_types"), retrieval.get("depth", 1), as_of, recorded_as_of)["data"]
+        assertions = self._visible_assertions(identifier, as_of, recorded_as_of, snapshot)
+        if predicate:
+            assertions = [item for item in assertions if item["predicate"] == predicate]
         priorities = retrieval.get("predicate_priority", [])
         assertions.sort(key=lambda item: priorities.index(item["predicate"]) if item["predicate"] in priorities else len(priorities))
         assertions = assertions[:min(max(int(max_items), 1), 100)]
@@ -1003,10 +951,13 @@ class Service:
     def agent_request(self, **arguments):
         self.refresh_registry()
         data = self.agent.prepare(**arguments)
+        gaps = list(data["context"].get("crltp", {}).get("entity_card", {}).get("knowledge_gaps", []))
+        if gap := data["context"]["retrieval"].get("gap"):
+            gaps.append(gap)
         return envelope(data, source={"class": "compiled_projection", "domain": data["domain"]},
                         temporal={"as_of": data["as_of"] or "current"},
                         quality={"grounding_evidence": len(data["evidence"]), "write_performed": False},
-                        gaps=data.get("context", {}).get("crltp", {}).get("entity_card", {}).get("knowledge_gaps", []),
+                        gaps=gaps,
                         traces=[item["ref"] for item in data["evidence"]])
 
     def agent_respond(self, *, request, model_output, tool_results=None):

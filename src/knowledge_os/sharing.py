@@ -17,15 +17,21 @@ def _refs(service, identifier):
     return sorted({item["ref"] for group in evidence.values() for item in group})
 
 
-def search(service, query):
+def search(service, query, *, mode, typ, domain, as_of):
     library = identity(service)
     items = []
-    for hit in service.search(query, mode="keyword")["data"]:
+    result = service.search(query, {"type": typ}, mode=mode, domain=domain, as_of=as_of)
+    info = result["source_status"]
+    for hit in result["data"]:
         node = service.db.first("SELECT source_hash,revision FROM node WHERE id=?", (hit["id"],))
-        refs = _refs(service, hit["id"])
+        refs = [] if info["as_of"] else _refs(service, hit["id"])
         items.append(dict(id=hit["id"], label=hit["label"], type=hit["type"], library=library,
-                          version=node["source_hash"], revision=node["revision"], references=refs))
-    return items + published(service, query)
+                          version=node["source_hash"], revision=node["revision"], references=refs,
+                          score=hit["score"], reasons=hit["reasons"],
+                          **{key: hit[key] for key in ("anchor", "path", "steps", "evidence_refs", "evidence_alerts") if key in hit}))
+    if not (info["as_of"] or info["steps"] or info.get("predicate") or domain) and typ in (None, "share"):
+        items.extend(published(service, query))
+    return items
 
 
 def published(service, query):

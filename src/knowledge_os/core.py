@@ -235,6 +235,8 @@ class Registry:
                 if predicate.get("policy", {}).get(field) is not None and predicate["policy"][field] not in allowed:
                     raise ValidationError(f"{predicate['id']}: unregistered {field} policy")
         validate_vocabularies(self.vocabularies, self.ontology)
+        from .retrieval.planner import load_rules
+        self.retrieval = load_rules(self.config, self.ontology, self.predicates)
         for skill in self.skills.values():
             validate_skill_success(skill.get("success_criteria", {}))
         from .model_contract import validate_model

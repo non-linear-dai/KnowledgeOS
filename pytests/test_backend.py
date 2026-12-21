@@ -11,12 +11,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+import yaml
 
 from knowledge_os.api import AccessControl, KnowledgeServer
 from knowledge_os.cli import _command, local_dev_access_control, parser
 from knowledge_os.connector import Connector
 from knowledge_os.core import AuthenticationError, AuthorizationError, ConflictError, IntegrityError, ValidationError
-from knowledge_os.core import digest
+from knowledge_os.core import digest, frontmatter
 from knowledge_os.core import check_schema
 from knowledge_os.governance import ChangePlan
 from knowledge_os.recovery import backup, restore
@@ -129,6 +130,65 @@ def test_agent_grounding_and_tool_policy(service):
         service.agent_invoke(domain="cost", operation="propose", arguments={})
     with pytest.raises(ValidationError, match="not allowed"):
         service.agent_invoke(domain="pm", operation="calculate", arguments={"model_id": "cost_rollup", "inputs": {}})
+
+
+def test_agent_assertions_follow_business_time(service, workspace, monkeypatch):
+    # Keep the current projection in Q4 regardless of the machine's clock.
+    now = datetime(2026, 10, 10, tzinfo=timezone.utc)
+    temperature = service.registry.temperature
+    monkeypatch.setattr(service.registry, "temperature", lambda row: temperature(row, now))
+    target = "product:servo-module"
+    path = workspace / "knowledge/entities/product-servo-module.md"
+    document, body = frontmatter(path)
+    assertions = document["knowledge"]["assertions"]
+    original = assertions[0]
+    old, new = original["id"], "assertion:servo-unit-cost-2026q4"
+    assertions.append({**original, "id": new, "value": {**original["value"], "literal": 135},
+                       "temporal": {"observed_at": "2026-09-25T00:00:00Z", "valid_from": "2026-10-01T00:00:00Z"},
+                       "provenance": {**original["provenance"], "evidence_refs": ["snapshot:erp-standard-cost-2026q4"]},
+                       "version": {"supersedes": old}})
+    path.write_text("---\n" + yaml.safe_dump(document, sort_keys=False) + "---\n" + body, encoding="utf-8")
+    service.compile()
+
+    for as_of, expected, excluded in [
+        ("2026-08-31T00:00:00Z", [], old),      # not observed yet
+        ("2026-09-25T00:00:00Z", [old], new),  # Q4 observed but not effective
+        ("2026-09-30T23:59:59Z", [], new),     # exclusive end of Q3
+        ("2026-10-01T00:00:00Z", [new], old),
+        (None, [new], old),
+    ]:
+        packet = service.agent_request(question="Unit cost?", domain="cost", target=target, as_of=as_of)["data"]
+        context = packet["context"]["crltp"]
+        evidence = [item for item in packet["evidence"] if item["kind"] == "assertion"]
+        assert [item["id"] for item in context["assertions"]] == expected
+        assert [item["ref"] for item in evidence] == expected
+        if as_of:
+            assert not context["entity_card"].get("current_assertions")
+            node = next(item for item in packet["evidence"] if item["kind"] == "node")
+            assert node["attrs"] == context["entity_card"]["attrs"]
+        output = {"protocol_version": packet["protocol_version"], "request_id": packet["request_id"],
+                  "answer": "Cost", "claims": [{"statement": "Cost", "evidence_refs": [excluded], "confidence": 1.0}]}
+        with pytest.raises(ValidationError, match="unknown evidence"):
+            service.agent_respond(request=packet, model_output=output)
+
+
+def test_agent_historical_attributes_and_evidence_limit(service, workspace):
+    first = service.db.first("SELECT recorded_at FROM entity_snapshot WHERE node_id='org:acme'")["recorded_at"]
+    examples = workspace / "connectors/examples"
+    Connector(service).ingest_ndjson(examples / "erp-suppliers.ndjson", examples / "erp-suppliers.mapping.yaml")
+    assert service.get("org:acme")["data"]["attrs"]["country"] == "Singapore"
+    request = dict(question="Supplier details?", domain="cost", target="ACME")
+    earlier = service.agent_request(**request, as_of=first)["data"]
+    node = next(item for item in earlier["evidence"] if item["ref"] == "node:org:acme")
+    assert node["attrs"]["country"] == "China"
+    assert node["attrs"] == earlier["context"]["crltp"]["entity_card"]["attrs"]
+
+    request["as_of"] = "2026-09-30T00:00:00Z"
+    full = service.agent_request(**request)["data"]["context"]["crltp"]["assertions"]
+    assert [item["predicate"] for item in full] == ["lead_time_days", "finding"]
+    limited = service.agent_request(**request, max_items=1)["data"]
+    assert limited["context"]["crltp"]["assertions"] == full[:1]
+    assert [item["ref"] for item in limited["evidence"] if item["kind"] == "assertion"] == [full[0]["id"]]
 
 
 def test_connector_replay_survives_rebuild(service, workspace):
@@ -333,6 +393,21 @@ def test_http_auth_permissions_and_agent_routes(service):
         assert request("POST", "/v1/agent/respond", "agent-token", {"request": packet, "model_output": {
             "protocol_version": packet["protocol_version"], "request_id": packet["request_id"], "answer": "Acme exists.",
             "claims": [{"statement": "Acme exists.", "evidence_refs": ["node:org:acme"], "confidence": 0.8}]}})[0] == 200
+        status, historical = request("POST", "/v1/agent/request", "agent-token", {
+            "question": "Unit cost?", "domain": "cost", "target": "product:servo-module", "as_of": "2026-09-10T00:00:00Z"})
+        assert status == 200
+        packet = historical["data"]
+        assertion, = packet["context"]["crltp"]["assertions"]
+        assert assertion["id"] == "assertion:servo-unit-cost-2026q3"
+        evidence, = [item for item in packet["evidence"] if item["kind"] == "assertion"]
+        assert evidence["ref"] == assertion["id"] and evidence["ref"] in historical["trace_refs"]
+        for key in ("value", "temporal", "provenance"):
+            assert evidence[key] == assertion[key]
+        answer = "Standard cost was 128.45 USD per unit."
+        status, response = request("POST", "/v1/agent/respond", "agent-token", {"request": packet, "model_output": {
+            "protocol_version": packet["protocol_version"], "request_id": packet["request_id"], "answer": answer,
+            "claims": [{"statement": answer, "evidence_refs": [assertion["id"]], "confidence": 1.0}]}})
+        assert status == 200 and response["trace_refs"] == [assertion["id"]]
         assert request("POST", "/v1/agent/invoke", "agent-token", {"domain": "industry", "operation": "get",
                                                                     "arguments": {"id": "org:acme"}})[0] == 200
         assert request("POST", "/v1/calculate", "agent-token", {"model_id": "cost_rollup", "inputs": {
@@ -620,7 +695,7 @@ def test_python_cli_command_surface(workspace):
         return json.loads(completed.stdout)
     version = subprocess.run([sys.executable, str(entry), "--version"], cwd=repository,
                              capture_output=True, text=True, encoding="utf-8", timeout=20)
-    assert version.returncode == 0 and version.stdout.strip() == "4.6.0"
+    assert version.returncode == 0 and version.stdout.strip() == "4.8.0"
     assert run("doctor")["healthy"]
     assert run("rebuild")["files"] == 5
     assert run("control")["data"]["contract_version"] == "4.6"

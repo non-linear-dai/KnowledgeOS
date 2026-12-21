@@ -4,7 +4,8 @@ from __future__ import annotations
 import json
 
 from .core import NotFoundError, ValidationError, digest
-from .service import envelope
+from .retrieval.graph import edge_ref
+from .retrieval.planner import intent, parse_time
 
 
 PROTOCOL_VERSION = "knowledgeos.agent.v1"
@@ -33,6 +34,7 @@ class AgentService:
     def fingerprint(self):
         from .libraries import identity
         return digest({"library": identity(self.service)["id"], "ontology": self.registry.ontology,
+                       "retrieval": self.registry.retrieval, "profiles": self.registry.retrieval_profiles,
                        "predicates": self.registry._public(self.registry.predicates),
                        "models": self.registry._public(self.registry.models),
                        "units": self.registry._public(self.registry.units),
@@ -88,7 +90,8 @@ class AgentService:
         if selected.get("domain") != domain:
             raise ValidationError(f"skill {selected['id']} does not belong to domain {domain}")
         max_items = min(max(int(max_items), 1), 100)
-        matches = []
+        matches, retrieval = [], {}
+        text, as_of = parse_time(question, as_of)
         if target:
             exact = self.service.db.first("SELECT id,type FROM node WHERE id=?", (target,))
             if exact:
@@ -99,29 +102,66 @@ class AgentService:
                 matches = [row for row in self.service.resolve(target)["data"] if row["type"] in pack.get("concept_scopes", [])]
                 if not matches:
                     raise NotFoundError(f"agent target not found: {target}")
+                if len(matches) != 1:
+                    raise ValidationError("ambiguous agent target; provide an explicit id")
                 target = matches[0]["id"]
-        else:
+        path_question = intent(text, self.registry.retrieval)[1]
+        if not target or path_question:
             profile = self.registry.retrieval_profiles.get(domain, {})
-            matches = [row for row in self.service.search(query or question, mode=profile.get("mode", "hybrid"))["data"]
-                       if row["type"] in pack.get("concept_scopes", [])][:10]
-            target = matches[0]["id"] if len(matches) == 1 else None
-        evidence, context = [], {"search_matches": matches}
+            result = self.service.search(question if path_question else query or question, mode=profile.get("mode", "hybrid"),
+                                         domain=domain, as_of=as_of)
+            retrieval = result["source_status"]
+            as_of = retrieval["as_of"]
+            matches = result["data"][:min(10, max_items)]
+            if retrieval["steps"]:
+                if target and retrieval.get("anchor") != target:
+                    raise ValidationError("relation anchor must match the requested target")
+                target = retrieval.get("anchor")
+                if len(retrieval["steps"]) > max_items:
+                    matches = []
+                    retrieval["gap"] = "path_exceeds_evidence_limit"
+                else:
+                    matches = matches[:max_items // len(retrieval["steps"])]
+            else:
+                direct = [row for row in result["data"] if "related" not in row["reasons"]]
+                target = direct[0]["id"] if len(direct) == 1 and "broader_term" not in direct[0]["reasons"] else None
+        evidence, context = [], {"search_matches": matches, "retrieval": retrieval}
         for item in matches:
-            self._node_evidence(evidence, item["id"])
+            self._node_evidence(evidence, item["id"], historical_attrs={} if as_of else None)
         if target:
-            context["crltp"] = self.service.context(target, domain=domain, max_items=max_items, as_of=as_of)["data"]
-            self._node_evidence(evidence, target)
-            assertions = self.service.query("current_assertions", {"node_id": target})["data"]
-            priorities = pack.get("retrieval", {}).get("predicate_priority", [])
-            assertions.sort(key=lambda item: priorities.index(item["predicate"]) if item["predicate"] in priorities else len(priorities))
-            for item in assertions[:max_items]:
+            crltp = self.service.context(target, domain=domain, max_items=max_items, as_of=as_of,
+                                         predicate=retrieval.get("predicate"))["data"]
+            context["crltp"] = crltp
+            card = crltp["entity_card"]
+            if retrieval.get("steps"):
+                edges = {edge_ref(e): e for item in matches for e in item["path"]}
+                crltp["relations"]["edges"] = list(edges.values())
+                ids = {target} | {e[k] for e in edges.values() for k in ("src", "dst")}
+                crltp["relations"]["nodes"] = [n for n in crltp["relations"]["nodes"] if n["id"] in ids]
+                for step in crltp["steps"]:
+                    if step["dimension"] == "R":
+                        step["result"] = len(edges)
+            if as_of or retrieval.get("steps"):
+                card["key_relations"] = [e for e in crltp["relations"]["edges"] if e["src"] == target]
+            if as_of:
+                # The card also carries live projections that cannot support historical claims.
+                card["current_assertions"] = []
+                card.pop("attribute_evidence", None)
+                card["knowledge_gaps"] = [gap for gap in card["knowledge_gaps"] if gap != "no_current_assertions"]
+            self._node_evidence(evidence, target, historical_attrs=card["attrs"] if as_of else None)
+            for item in crltp["assertions"]:
                 evidence.append({"ref": item["id"], "kind": "assertion", "subject": item["node_id"],
                                  "predicate": item["predicate"], "value": item["value"], "temporal": item["temporal"],
                                  "provenance": item["provenance"], "confidence": item["epistemic"]["confidence"]})
-            for index, edge in enumerate(context["crltp"]["relations"]["edges"][:max_items]):
-                evidence.append({"ref": "relation:" + digest(edge)[:20], "kind": "relation", "value": edge,
+            for index, edge in enumerate(crltp["relations"]["edges"][:max_items]):
+                evidence.append({"ref": edge_ref(edge), "kind": "relation", "value": edge,
                                  "source_refs": [edge["source_path"]] if edge.get("source_path") else [], "ordinal": index})
         evidence = list({item["ref"]: item for item in evidence}.values())
+        # Discovery paths and assertion hits are only citable within this packet's budget.
+        available = {item["ref"] for item in evidence}
+        for hit in matches:
+            if "evidence_refs" in hit:
+                hit["evidence_refs"] = [ref for ref in hit["evidence_refs"] if ref in available]
         request = {"protocol_version": PROTOCOL_VERSION, "registry_fingerprint": self.fingerprint(),
                    "semantic_contract": {"profile": self.registry.semantic_profile, "vocabularies": self.registry._public(self.registry.vocabularies),
                                          "validation": "native-plus-generated-shacl"},
@@ -132,6 +172,7 @@ class AgentService:
                    "context": context, "evidence": evidence, "available_tools": self._tools(pack.get("tool_policy", {}).get("allow", [])),
                    "instructions": ["Return one JSON object matching output_schema.",
                                     "Every claim must cite evidence refs present in this request or a validated tool result.",
+                                    "Cite each relation along a matching directed path. Related or broader matches alone do not prove identity.",
                                     "Separate missing information into knowledge_gaps.",
                                     "Flag evidence_alerts for human review. Do not rely on affected facts as current.",
                                     "Use calculate for arithmetic, unit-sensitive values, schedules and policy decisions.",
@@ -141,13 +182,15 @@ class AgentService:
         request["request_hash"] = digest(request)
         return request
 
-    def _node_evidence(self, evidence, identifier):
+    def _node_evidence(self, evidence, identifier, *, historical_attrs=None):
         row = self.service.db.first("SELECT id,type,label,attrs_json,lifecycle,source_class,source_path,source_hash FROM node WHERE id=?", (identifier,))
         if row:
             from .maintenance import alerts, attribute_evidence
             evidence.append({"ref": "node:" + identifier, "evidence_alerts": alerts(self.service, identifier),
-                             "attribute_evidence": attribute_evidence(self.service, identifier), "kind": "node", "subject": identifier, "type": row["type"],
-                             "label": row["label"], "attrs": json.loads(row["attrs_json"]), "lifecycle": row["lifecycle"],
+                             "attribute_evidence": attribute_evidence(self.service, identifier) if historical_attrs is None else {},
+                             "kind": "node", "subject": identifier, "type": row["type"], "label": row["label"],
+                             "attrs": json.loads(row["attrs_json"]) if historical_attrs is None else historical_attrs,
+                             "lifecycle": row["lifecycle"],
                              "source_class": row["source_class"], "source_refs": [row["source_path"]] if row["source_path"] else [],
                              "source_hash": row["source_hash"]})
 
@@ -226,7 +269,8 @@ class AgentService:
         elif operation == "history":
             result = service.history(args["id"], args.get("predicate"), args.get("range"))
         elif operation == "search":
-            result = service.search(args["query"], args.get("filters", {}), args.get("mode", "hybrid"))
+            result = service.search(args["query"], args.get("filters", {}), args.get("mode", "hybrid"),
+                                    domain=domain, as_of=args.get("as_of"))
         elif operation == "calculate":
             if args["model_id"] not in pack.get("required_models", []):
                 raise ValidationError(f"model {args['model_id']} is not allowed for domain {domain}")

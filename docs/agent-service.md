@@ -18,6 +18,10 @@ capabilities -> request -> optional invoke calls -> model -> respond
 
 `POST /v1/agent/request` accepts `question`, `domain`, and optional `target`, `query`, `skill`, `as_of`, and `max_items`. The service selects the domain's default skill unless a matching skill is requested, resolves the target, builds the C-R-L-T-P context, and emits evidence records with stable `ref` identifiers.
 
+Assertion evidence follows `context.crltp.assertions` in order, after time and status filtering, supersession, domain priority and `max_items`. With `as_of`, cite the assertion valid at that instant. A later replacement cannot be cited until it is observed and effective. The historical packet leaves the card's `current_assertions` empty and uses the target's snapshot attributes when available. Without a snapshot, the target attributes are empty and `historical_attributes_unavailable` is reported.
+
+For [registered relationship questions](knowledgeos-4.8.md), the request target is the anchor. The answer candidates in `context.search_matches` carry ordered edges and their evidence references. Check `context.retrieval.gap` before drawing conclusions from an empty result. A missing path cannot establish that a relationship is false.
+
 The returned packet is safe to send to a model. It tells the model to cite only those references, expose knowledge gaps, route deterministic work through tools, and omit hidden chain-of-thought.
 
 ### 3. Invoke governed tools

@@ -155,7 +155,7 @@ function Shell({ children }: { children: ReactNode }) {
           <span className="account-avatar" aria-hidden="true">{(session.label ?? session.principal.replace(/^.*:/, "")).slice(0, 1).toUpperCase()}</span>
           <span className="navigation-account-copy"><strong>{session.label ?? session.principal}</strong><span>{session.principal}</span></span>
         </button></NavigationHint>
-        <div className="navigation-version"><span>KnowledgeOS · 4.7 开发版</span><span>{navigation.pinned ? "已固定展开" : "图标导航"}</span></div>
+        <div className="navigation-version"><span>KnowledgeOS · 4.8.0</span><span>{navigation.pinned ? "已固定展开" : "图标导航"}</span></div>
       </div>
     </aside>
     <button className="navigation-backdrop" hidden={collapsed} aria-label="关闭工作区导航" onClick={() => dispatchNavigation({ type: "close" })} />

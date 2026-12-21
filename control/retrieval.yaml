@@ -1,0 +1,39 @@
+# Each template captures a single anchor. + follows source to target, - reverses it.
+modifiers:
+  - [中端, 中档]
+  - [高端, 高档]
+  - [低端, 低档]
+intents:
+  - steps: ['-supplies']
+    patterns: ['{}由谁供应', '{}由谁提供', '{}的供应商是谁', '{}的供应商', '谁供应{}', '谁提供{}', '哪些供应商提供{}', '哪些供应商供应{}', 'who supplies {}', 'suppliers of {}']
+  - steps: ['+supplies']
+    patterns: ['{}供应哪些产品', '{}供应什么产品', '{}提供哪些产品', 'products supplied by {}', 'what does {} supply']
+  - steps: ['+uses']
+    patterns: ['{}使用什么', '{}使用哪些组件', 'what does {} use']
+  - steps: ['+participates_in']
+    patterns: ['{}参与哪些市场', '{}参与哪个市场', 'markets of {}']
+  - steps: ['+contains']
+    patterns: ['{}包含哪些任务', '{}有哪些任务', 'tasks in {}']
+  - steps: ['-contains']
+    patterns: ['{}属于哪个项目', 'project containing {}']
+  - steps: ['+depends_on']
+    patterns: ['{}依赖谁', '{}依赖哪些对象', 'dependencies of {}']
+  - steps: ['-depends_on']
+    patterns: ['哪些任务依赖{}', 'tasks depending on {}']
+  - steps: ['-depends_on', '-contains']
+    patterns: ['哪些项目依赖{}', 'projects depending on {}']
+  - steps: ['-supplies', '+participates_in']
+    patterns: ['{}的供应商参与哪些市场', 'markets of suppliers of {}']
+  - steps: ['-supplies', '-depends_on', '-contains']
+    patterns: ['哪些项目依赖{}的供应商', 'projects depending on suppliers of {}']
+facts:
+  unit_cost: ['{}的单位成本是多少', '{}的标准成本是多少', '{}的单位成本', '{}的标准成本', 'unit cost of {}']
+  lead_time_days: ['{}的交货期是多少', '{}的交期', 'lead time of {}']
+  task_status: ['{}的任务状态', '{}的状态是什么', 'status of {}']
+  risk_level: ['{}的风险等级', 'risk level of {}']
+# Narrower names are retrieval hints within a type, not aliases for the type itself.
+terms:
+  product:
+    - [伺服模块, 伺服组件, 伺服模组, Servo Module]
+  market:
+    - [工业自动化市场, 工厂自动化市场, Industrial Automation Market, Factory Automation Market]

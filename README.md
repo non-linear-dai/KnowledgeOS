@@ -10,7 +10,11 @@ Node + attrs + assertions + relations + logic_refs
 
 Cost analysis, industry research, project management, and future domains all use that contract. Domain packs only define how agents retrieve, reason, calculate, assemble context, and call tools.
 
-## Multiple libraries · 4.7 development
+## Retrieval · 4.8.0
+
+[Query examples, ranking modes and offline models](docs/knowledgeos-4.8.md) · [Retrieval tests](pytests/test_retrieval.py) · [GitHub Release](https://github.com/non-linear-dai/KnowledgeOS/releases/tag/v4.8.0)
+
+## Multiple libraries · included in 4.8.0
 
 [Setup, source sync, review and recovery](docs/knowledgeos-4.7.md) · [Joint acceptance tests](pytests/test_libraries.py)
 
@@ -112,7 +116,7 @@ For an offline, checksummed database-only backup, stop API/CLI writers and run `
 
 In PowerShell, set server credentials with `$env:KNOWLEDGEOS_AUTH_MODE = 'required'` and `$env:KNOWLEDGEOS_AUTH_TOKENS = '{"replace-with-a-long-random-token":{"principal":"local:admin","roles":["admin"]}}'` before running `knowledgeos serve`. The repository-local `bin/knowledgeos` file remains available on Unix; Windows uses the installed `knowledgeos` entry point.
 
-The current control/API contract is **4.6**, with backend, MCP adapter and Studio versions **4.6.0** (durable state schema 7). See [4.6](docs/knowledgeos-4.6.md) for personal use and migration, [4.5](docs/knowledgeos-4.5.md) for extraction protocol v2 and local multi-agent access, and [4.0](docs/knowledgeos-4.0.md) for semantic modeling. CI validates the Python backend and TypeScript Studio separately.
+The current control/API contract is **4.6**, with backend, MCP adapter and Studio versions **4.8.0** (durable state schema 7). See [4.6](docs/knowledgeos-4.6.md) for personal use and migration, [4.5](docs/knowledgeos-4.5.md) for extraction protocol v2 and local multi-agent access, and [4.0](docs/knowledgeos-4.0.md) for semantic modeling. CI validates the Python backend and TypeScript Studio separately.
 
 ## Repository map
 

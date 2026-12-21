@@ -55,6 +55,11 @@ def parser():
                         ("explain", "target"), ("agent-skill", "id")):
         sub = commands.add_parser(name)
         sub.add_argument(label)
+        if name == "search":
+            sub.add_argument("--type")
+            sub.add_argument("--domain")
+            sub.add_argument("--as-of")
+            sub.add_argument("--mode", default="hybrid")
         if name == "get":
             sub.add_argument("--history", action="store_true")
     sub = commands.add_parser("neighbors")
@@ -316,7 +321,7 @@ def run(argv=None):
             elif command == "resolve":
                 result = service.resolve(args.query)
             elif command == "search":
-                result = service.search(args.query)
+                result = service.search(args.query, {"type": args.type}, args.mode, domain=args.domain, as_of=args.as_of)
             elif command == "neighbors":
                 result = service.neighbors(args.id, args.relations, args.depth)
             elif command == "history":
