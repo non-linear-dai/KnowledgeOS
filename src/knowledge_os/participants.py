@@ -287,7 +287,9 @@ class Participants:
                            scopes=scopes, actor=actor, expires_at=expires)
 
     def _issue(self, participant_id, *, kind, label, scopes, actor, expires_at):
-        token = TOKEN_PREFIX + secrets.token_urlsafe(32)
+        library = self.db.first("SELECT id FROM durable.library")
+        route = library["id"] + "." if library else ""
+        token = TOKEN_PREFIX + route + secrets.token_urlsafe(32)
         identifier = "cred_" + secrets.token_hex(8)
         self.db.write("INSERT INTO credential(id,participant_id,kind,label,token_hash,scopes_json,created_by,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?)",
                       (identifier, participant_id, kind, label, _hash_token(token), json.dumps(scopes) if scopes is not None else None, actor, utcnow(), expires_at))
@@ -322,6 +324,9 @@ class Participants:
             raise AuthenticationError("凭证已过期，请重新登录" if row["credential_kind"] == "session" else "凭证已过期")
         if row["status"] != "active":
             raise AuthenticationError("账号已停用")
+        if row["kind"] == "agent" and not self.db.first(
+                "SELECT 1 FROM participant WHERE id=? AND kind='human' AND status='active'", (row["owner"],)):
+            raise AuthenticationError("Agent 负责人已停用")
         client = self._text(client, 120)
         # Coarse activity tracking: avoid a write on every request.
         if not row["last_used_at"] or row["last_used_at"][:16] != now[:16] or (client and client != row["last_client"]):

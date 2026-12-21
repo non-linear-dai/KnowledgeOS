@@ -40,7 +40,7 @@ export function ProductLogin({ notice, onLogin }: { notice: string; onLogin: (se
       else if (setup) {
         await setupOwner(username, String(data.get("label") ?? "").trim() || username, password);
         setSetupRequired(false);
-      } else await signIn(username, password);
+      } else await signIn(username, password, String(data.get("library") || "personal").trim());
       onLogin(await loadSession());
     } catch (cause) {
       setSessionToken("");
@@ -59,7 +59,7 @@ export function ProductLogin({ notice, onLogin }: { notice: string; onLogin: (se
         <path d="M7 6h5v8l8-8h6L16 16l10 10h-7l-7-7v7H7z" /><path d="M14 6h4l-4 4z" fill="#a6ccff" />
       </svg>KnowledgeOS</div>
       <h1 id="login-heading">{setup ? "创建本机所有者账号" : "登录知识工作台"}</h1>
-      <p>{setup ? "首次使用时创建管理员账号，用于管理成员和审核变更。" : "所有工作区共享登录状态，访问范围由账号权限决定。"}</p>
+      <p>{setup ? "首次使用时创建管理员账号，用于管理成员和审核变更。" : "默认打开个人库。团队库和分享库请填写管理员提供的库标识。"}</p>
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert">{error}</p>}
       {setupRequired === null ? error
@@ -68,6 +68,7 @@ export function ProductLogin({ notice, onLogin }: { notice: string; onLogin: (se
       : <form key={useToken ? "token" : setup ? "setup" : "login"} onSubmit={submit}>
         <fieldset disabled={busy}>
           {useToken ? <label>个人访问凭证<Input name="token" type="password" autoComplete="off" required placeholder="输入访问凭证" /></label> : <>
+            {!setup && <label>知识库标识<Input name="library" autoComplete="off" placeholder="personal（个人库）" /></label>}
             <label>用户名<Input name="username" autoComplete="username" autoCapitalize="off" spellCheck={false} required placeholder={setup ? "以小写字母开头，如 ricky" : "输入用户名"} /></label>
             {setup && <label>显示名称（可选）<Input name="label" autoComplete="name" placeholder="你的姓名" /></label>}
             <label>密码<Input name="password" type="password" required minLength={setup ? 8 : undefined} autoComplete={setup ? "new-password" : "current-password"} placeholder={setup ? "至少 8 位" : "输入密码"} /></label>

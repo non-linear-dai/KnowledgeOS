@@ -10,16 +10,52 @@ import {
 } from "./studio-data";
 import { wireSnapshot, connectionFailure } from "./studio-contract";
 
+export type Library = { id: string; name: string; kind: "personal" | "team" | "shared" };
+const connections = new Map<string, { library: Library; token: string; principal: string }>();
+export function connectedLibraries() {
+  return Array.from(connections.values(), ({ library, principal }) => ({ ...library, principal }));
+}
+export function libraryToken(id: string) {
+  const token = connections.get(id)?.token;
+  if (!token) throw new Error("请先连接所选知识库");
+  return token;
+}
+export function rememberLibrary(session: UserSession, token = sessionToken) {
+  if (session.library && token) connections.set(session.library.id, { library: session.library, token, principal: session.principal });
+}
+export async function connectLibrary(id: string, username: string, password: string) {
+  const login = await request<{ data: SignIn }>("/v1/auth/login", {
+    method: "POST", headers: { "X-KnowledgeOS-Library": id }, body: JSON.stringify({ username, password }),
+  });
+  const session = await verifyLibrary(id, login.data.token);
+  rememberLibrary(session, login.data.token);
+  return session;
+}
+export async function verifyLibrary(id: string, token = libraryToken(id)) {
+  const session = await request<UserSession>("/v1/session", { headers: {
+    Authorization: "Bearer " + token, "X-KnowledgeOS-Library": id,
+  } });
+  if (session.library?.id !== id || !session.permissions.includes("read")) throw new Error("无法打开知识库");
+  return session;
+}
 let sessionToken = "";
 let sessionVersion = 0;
-export function setSessionToken(token: string) { sessionToken = token.trim(); sessionVersion++; }
+let lifetime = new AbortController();
+export function sessionSignal() { return lifetime.signal; }
+export function setSessionToken(token: string) {
+  lifetime.abort(); lifetime = new AbortController();
+  sessionToken = token.trim(); sessionVersion++;
+  if (!sessionToken) connections.clear();
+}
 export const accessChanged = new EventTarget();
 
 /** A rejected operation may mean a revoked session, a role change or just a wrong current password.
  * Let the product recheck /session, and ignore late responses from an earlier sign-in. */
 export async function sessionFetch(url: string, init: RequestInit) {
   const version = sessionVersion;
-  const response = await fetch(url, { ...init, headers: { ...sessionAuthorization(), ...init.headers } });
+  const response = await fetch(url, { ...init,
+    signal: init.signal ? AbortSignal.any([init.signal, sessionSignal()]) : sessionSignal(),
+    headers: { ...sessionAuthorization(), ...init.headers } });
   if (version !== sessionVersion) throw new DOMException("会话已切换", "AbortError");
   if (sessionToken && [401, 403].includes(response.status) && url !== API_ROOT + "/v1/session") {
     accessChanged.dispatchEvent(new Event("recheck"));
@@ -34,6 +70,7 @@ export class ApiError extends Error {
 }
 export type ApprovalPolicy = { mode: "personal" | "organization"; self_review_high_risk: boolean; human_final_approval: boolean };
 export type UserSession = {
+  library?: Library;
   principal: string; roles: string[]; permissions: string[];
   /** Registered participants only; configured development tokens leave these empty. */
   kind?: "human" | "agent" | null; label?: string; owner?: string | null; credential_kind?: string | null; policy?: ApprovalPolicy;
@@ -51,8 +88,8 @@ export async function loadAuthStatus(signal?: AbortSignal) {
   return (await request<{ data: { setup_required: boolean } }>("/v1/auth/status", { signal })).data;
 }
 /** Exchange a local account password for a 12-hour session credential held only in page memory. */
-export async function signIn(username: string, password: string) {
-  const session = (await request<{ data: SignIn }>("/v1/auth/login", { method: "POST", body: JSON.stringify({ username, password }) })).data;
+export async function signIn(username: string, password: string, library = "personal") {
+  const session = (await request<{ data: SignIn }>("/v1/auth/login", { method: "POST", headers: { "X-KnowledgeOS-Library": library }, body: JSON.stringify({ username, password }) })).data;
   setSessionToken(session.token);
   return session;
 }
@@ -62,7 +99,12 @@ export async function setupOwner(username: string, label: string, password: stri
   return session;
 }
 export async function signOut() {
-  try { await request("/v1/auth/logout", { method: "POST", body: "{}" }); }
+  try {
+    const tokens = new Set([sessionToken, ...Array.from(connections.values(), connection => connection.token)]);
+    await Promise.all(Array.from(tokens, token => request("/v1/auth/logout", {
+      method: "POST", headers: { Authorization: "Bearer " + token }, body: "{}",
+    })));
+  }
   finally { setSessionToken(""); }
 }
 export async function changePassword(current: string, next: string) {
@@ -224,6 +266,7 @@ function mapChangeSet(value: unknown, definitions: OntologyDefinition[]): Change
 }
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const version = sessionVersion;
   const response = await sessionFetch(`${API_ROOT}${path}`, {
     ...init,
     cache: "no-store",
@@ -231,6 +274,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { Accept: "application/json", ...(init?.body ? { "Content-Type": "application/json" } : {}), ...init?.headers },
   });
   const payload = await response.json().catch(() => ({}));
+  if (version !== sessionVersion) throw new DOMException("知识库已切换", "AbortError");
   if (!response.ok) throw new ApiError(string(record(payload).error, `KnowledgeOS API 请求失败（${response.status}）`), response.status, string(record(payload).code));
   return payload as T;
 }

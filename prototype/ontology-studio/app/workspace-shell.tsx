@@ -13,6 +13,7 @@ import { canAccessWorkspace, navigationGroups, reviewBadge, reviewChangedEvent, 
 import { request } from "./knowledgeos-api";
 import { NavigationContext, NavigationToggle } from "./workspace-navigation-context";
 import { initialNavigationState, navigationPinPreferenceKey, navigationReducer } from "./navigation-state";
+import { LibraryBar } from "./library-bar";
 import { AccountDialog } from "./account-dialog";
 
 const icons = { ontology: Network, instances: Database, rules: GitBranch, templates: Workflow, extraction: FileText, changesets: GitPullRequestArrow, agents: Bot, overview: BookOpen };
@@ -154,10 +155,11 @@ function Shell({ children }: { children: ReactNode }) {
           <span className="account-avatar" aria-hidden="true">{(session.label ?? session.principal.replace(/^.*:/, "")).slice(0, 1).toUpperCase()}</span>
           <span className="navigation-account-copy"><strong>{session.label ?? session.principal}</strong><span>{session.principal}</span></span>
         </button></NavigationHint>
-        <div className="navigation-version"><span>KnowledgeOS · 4.6</span><span>{navigation.pinned ? "已固定展开" : "图标导航"}</span></div>
+        <div className="navigation-version"><span>KnowledgeOS · 4.7 开发版</span><span>{navigation.pinned ? "已固定展开" : "图标导航"}</span></div>
       </div>
     </aside>
     <button className="navigation-backdrop" hidden={collapsed} aria-label="关闭工作区导航" onClick={() => dispatchNavigation({ type: "close" })} />
+    <LibraryBar />
     <div className="workspace-surfaces" onPointerEnter={() => dispatchNavigation({ type: "close" })} onPointerDownCapture={() => dispatchNavigation({ type: "close" })} onFocusCapture={() => dispatchNavigation({ type: "close" })}>
       {accessible.filter(({ id }) => id !== "overview" && (id === activeSurface || visited.includes(id))).map(({ id, title }) =>
         <section key={id} id={`${id}-surface`} hidden={activeSurface !== id} aria-label={id === "ontology" && active === "overview" ? "定义总览" : title} tabIndex={-1} className="workspace-surface">

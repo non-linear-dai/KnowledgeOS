@@ -9,14 +9,12 @@ loopback address and rejects browser origins other than localhost.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import ipaddress
 import json
 import os
 import shutil
 import sys
 import threading
-import time
 import uuid
 from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -65,26 +63,15 @@ class Sessions:
             self.items.pop(identifier or "", None)
 
 
-class TokenCache:
-    """Short-lived memory of credentials KnowledgeOS accepted, so each request need not re-check."""
-
-    def __init__(self, ttl=30):
-        self.ttl, self.items, self.lock = ttl, {}, threading.Lock()
-
-    def valid(self, mcp, token, client_name):
-        key = hashlib.sha256(token.encode()).hexdigest()
-        with self.lock:
-            if self.items.get(key, 0) > time.monotonic():
-                return True
-        try:
-            mcp.client(token, client_name).get("/v1/session")
-        except KnowledgeOSError as exc:
-            if exc.status == 401:
-                return False
-            raise
-        with self.lock:
-            self.items[key] = time.monotonic() + self.ttl
-        return True
+def valid_token(mcp, token, client_name):
+    """Recheck every call, including requests that only read a local MCP handle."""
+    try:
+        mcp.client(token, client_name).get("/v1/session")
+    except KnowledgeOSError as exc:
+        if exc.status in (401, 403):
+            return False
+        raise
+    return True
 
 
 def client_label(info):
@@ -97,7 +84,7 @@ class McpHttpServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, address, mcp: McpServer):
-        self.mcp, self.sessions, self.tokens = mcp, Sessions(), TokenCache()
+        self.mcp, self.sessions = mcp, Sessions()
         super().__init__(address, McpHandler)
 
     @property
@@ -186,7 +173,7 @@ class McpHandler(BaseHTTPRequestHandler):
         initialize = next((item for item in messages if isinstance(item, dict) and item.get("method") == "initialize"), None)
         client_name = client_label((initialize or {}).get("params", {}).get("clientInfo")) if initialize else self.server.sessions.client(session)
         try:
-            if not self.server.tokens.valid(self.server.mcp, token, client_name):
+            if not valid_token(self.server.mcp, token, client_name):
                 self._send(401, {"error": "凭证无效、已过期或已吊销"}, {"WWW-Authenticate": 'Bearer realm="KnowledgeOS", error="invalid_token"'})
                 return
         except KnowledgeOSError as exc:

@@ -166,6 +166,11 @@ def parser():
     for name in ("backup", "restore", "init-personal", "backup-full", "restore-full"):
         sub = commands.add_parser(name)
         sub.add_argument("directory")
+    for name in ("sync-push", "sync-pull"):
+        sub = commands.add_parser(name)
+        sub.add_argument("remote")
+        if name == "sync-pull":
+            sub.add_argument("--resolved", metavar="REMOTE_COMMIT", help="keep manually reconciled local conflicts for this commit")
     sub = commands.add_parser("serve")
     sub.add_argument("--bind", default="127.0.0.1")
     sub.add_argument("--port", type=int, default=8787)
@@ -262,7 +267,13 @@ def run(argv=None):
         report = evaluate(config, args.suite, args.predictions)
         print(json.dumps({"data": report}, ensure_ascii=False, indent=2))
         return 0 if report["passed"] else 1
-    if args.command in ("init-personal", "backup-full", "restore-full"):
+    if args.command in ("sync-push", "sync-pull"):
+        from .source_sync import sync
+        result = sync(config, args.remote, push=args.command == "sync-push", resolved=getattr(args, "resolved", None))
+        if result["status"] == "conflict":
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 2
+    elif args.command in ("init-personal", "backup-full", "restore-full"):
         from .recovery import workspace_bundle
         result = workspace_bundle(config, args.directory, args.command)
     elif args.command == "backup":

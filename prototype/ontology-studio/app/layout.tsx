@@ -4,10 +4,11 @@ import "./boards.css";
 import "./directory.css";
 import "./theme.css";
 import "./login.css";
+import "./library.css";
 import { KnowledgeWorkspace } from "./workspace-shell";
 
 export const metadata: Metadata = {
-  title: "KnowledgeOS 4.6 · 结构化知识工作台",
+  title: "KnowledgeOS 4.7 开发版 · 结构化知识工作台",
   description: "在独立工作区中建模本体、搜索实例与编排专家流程模板，追踪影响并通过 ChangeSet 治理变更。",
   icons: {
     icon: "/favicon.svg",

@@ -31,7 +31,8 @@ class AgentService:
         self.registry = service.registry
 
     def fingerprint(self):
-        return digest({"ontology": self.registry.ontology,
+        from .libraries import identity
+        return digest({"library": identity(self.service)["id"], "ontology": self.registry.ontology,
                        "predicates": self.registry._public(self.registry.predicates),
                        "models": self.registry._public(self.registry.models),
                        "units": self.registry._public(self.registry.units),

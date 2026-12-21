@@ -35,7 +35,7 @@ export function AccountDialog({ open, onOpenChange }: { open: boolean; onOpenCha
 
   return <Dialog open={open} onOpenChange={value => { if (!busy) { onOpenChange(value); if (!value) reset(); } }}><DialogContent className="sm:max-w-md">
     <DialogHeader><DialogTitle>账户与连接</DialogTitle><DialogDescription>
-      所有工作区共享当前账号。退出后，未提交的草稿将被清除。
+      退出将断开本页所有知识库，清除未提交的草稿。
     </DialogDescription></DialogHeader>
     <div className="account-panel">
       <div className="account-identity"><strong>{session.label ?? session.principal}</strong><span>{session.principal}{session.kind ? ` · ${kindLabels[session.kind]}` : " · 开发凭证"}</span>
