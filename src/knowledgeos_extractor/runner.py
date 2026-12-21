@@ -112,7 +112,7 @@ def complete(data):
 
 
 class Runner:
-    def __init__(self, config, *, owner=None, provider_factory=provider_for):
+    def __init__(self, config, *, owner=None, library=None, provider_factory=provider_for):
         if not config.extraction_ready:
             raise ExtractionError("请配置真实模型、Agent 凭证并启用文档样本处理", 503)
         url = urlsplit(config.base_url)
@@ -124,8 +124,9 @@ class Runner:
         self.me = self.mcp.call("whoami")
         if (self.me.get("kind") != "agent" or not self.me.get("owner")
                 or owner is not None and self.me["owner"] != owner
+                or library is not None and (self.me.get("library") or {}).get("id") != library
                 or not {"extract", "propose", "read"}.issubset(self.me["permissions"])):
-            raise ExtractionError("请使用本人名下且有抽取和提案权限的 Agent 凭证", 403)
+            raise ExtractionError("请使用当前库本人名下且有抽取和提案权限的 Agent 凭证", 403)
         self.models = {"light": config.light_model or config.model, "reasoning": config.model}
         self.providers = {k: provider_factory(replace(config, model=v, extractor_token="")) for k, v in self.models.items()}
         self.stages = []

@@ -811,3 +811,30 @@ test('a role name alone cannot open the product when session grants are missing 
     assert.deepEqual((await api.loadSession()).permissions, ['read']);
   } finally { globalThis.fetch = original; }
 });
+
+test('library connections are memory-only, scoped and abort prior drafts on switch', async () => {
+  const api = load('../app/knowledgeos-api.ts');
+  const original = globalThis.fetch;
+  const session = id => ({ principal: 'user:owner', library: { id, name: id, kind: id }, permissions: ['read'] });
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push(init.headers);
+    return Response.json(url.endsWith('/login') ? { data: { token: 'kos_team.local' } } : session('team'));
+  };
+  try {
+    api.setSessionToken('original');
+    api.rememberLibrary(session('personal'));
+    const signal = api.sessionSignal();
+    await api.connectLibrary('team', 'owner', 'temporary');
+    assert.equal(calls[0]['X-KnowledgeOS-Library'], 'team');
+    assert.equal(calls[1].Authorization, 'Bearer kos_team.local');
+    assert.equal(api.sessionAuthorization().Authorization, 'Bearer original');
+    assert.equal(JSON.stringify(api.connectedLibraries()).includes('kos_'), false);
+    api.setSessionToken(api.libraryToken('team'));
+    assert.equal(signal.aborted, true);
+    assert.equal(api.libraryToken('personal'), 'original');
+    await api.signOut();
+    assert.deepEqual(api.connectedLibraries(), []);
+    assert.throws(() => api.libraryToken('team'));
+  } finally { globalThis.fetch = original; }
+});

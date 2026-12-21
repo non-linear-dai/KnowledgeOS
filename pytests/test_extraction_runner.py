@@ -135,6 +135,8 @@ def test_gateway_scopes_and_disables_execution_without_keys(models, stack):
         Runner(replace(config, extractor_token=stack["tokens"]["observer"]))
     with pytest.raises(ExtractionError):
         Runner(config, owner="user:other")
+    with pytest.raises(ExtractionError):
+        Runner(config, owner="user:ricky", library="team")
     assert not seen
     p = stack["service"].participants
     owner = p.issue("user:ricky", label="test", actor="user:ricky")["token"]

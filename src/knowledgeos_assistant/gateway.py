@@ -168,7 +168,7 @@ class Assistant:
         if session.get("kind") != "human" or "propose" not in session.get("permissions", []):
             raise GatewayError("请使用有提案权限的 Agent 负责人账号", 403)
         try:
-            runner = Runner(self.config, owner=session["principal"])
+            runner = Runner(self.config, owner=session["principal"], library=session["library"]["id"])
             result, _ = runner.run(body)
             return result
         except ExtractionError as exc:

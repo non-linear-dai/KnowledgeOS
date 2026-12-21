@@ -11,17 +11,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from .core import AuthenticationError, AuthorizationError, ConflictError, NotFoundError, ValidationError
+from .libraries import Libraries, human, identity, routed_library
+from .participants import APPROVAL_PERMISSIONS, ROLE_PERMISSIONS, permissions_for
 from .service import Service
-
-
-from .participants import ROLE_PERMISSIONS, permissions_for
 
 
 def permissions_of(principal):
     # A role change can leave a scoped credential with no remaining grants.
-    if "permissions" in principal:
-        return set(principal["permissions"])
-    return set(permissions_for(principal["roles"]))
+    grants = set(principal["permissions"] if "permissions" in principal else permissions_for(principal["roles"]))
+    if principal.get("kind") == "agent" or principal["id"].startswith("agent:"):
+        grants -= APPROVAL_PERMISSIONS
+    return grants
 
 
 class AccessControl:
@@ -81,6 +81,7 @@ class AccessControl:
 
 
 PERMISSIONS = {
+    "/v1/participants/humans": "manage",
     "/v1/ontology/request": "propose", "/v1/ontology/preview": "propose", "/v1/ontology/propose": "propose",
     "/v1/semantics/impact": "propose", "/v1/semantics/vocabulary/propose": "propose",
     "/v1/changesets/review-batch/preview": "review", "/v1/changesets/review-batch": "review",
@@ -102,7 +103,9 @@ PERMISSIONS = {
     "/v2/extraction/queue": "read", "/v2/extraction/source": "read",
     "/v2/extraction/assets": "read", "/v2/extraction/feedback": "read", "/v2/extraction/assets/preview": "propose", "/v2/extraction/assets/propose": "propose",
 }
-POST_ONLY = {"/v1/maintenance/decide", "/v2/extraction/import", "/v1/agent/request", "/v1/agent/respond", "/v1/agent/invoke", "/v1/extraction/request",
+LIBRARY_PATHS = {"/v1/libraries", "/v1/libraries/register", "/v1/libraries/search",
+                 "/v1/shares", "/v1/shares/preview", "/v1/shares/submit", "/v1/shares/decide"}
+POST_ONLY = (LIBRARY_PATHS - {"/v1/libraries", "/v1/shares"}) | {"/v1/participants/humans", "/v1/maintenance/decide", "/v2/extraction/import", "/v1/agent/request", "/v1/agent/respond", "/v1/agent/invoke", "/v1/extraction/request",
              "/v1/ontology/request", "/v1/ontology/preview", "/v1/ontology/propose", "/v1/semantics/validate", "/v1/semantics/impact", "/v1/semantics/vocabulary/propose",
              "/v1/changesets/review-batch/preview", "/v1/changesets/review-batch",
              "/v1/extraction/candidates", "/v1/extraction/propose", "/v1/changesets/review", "/v1/changesets/apply", "/v1/changesets/publish", "/v1/query",
@@ -128,7 +131,12 @@ class KnowledgeServer(ThreadingHTTPServer):
         from .extraction_runtime import ParseCache
         self.sample_cache = ParseCache()
         self.service, self.auth = service, auth
+        self.libraries = Libraries(service, auth)
         super().__init__(address, KnowledgeHandler)
+
+    def server_close(self):
+        super().server_close()
+        self.libraries.close()
 
     def service_actions(self):
         super().service_actions()
@@ -148,6 +156,7 @@ class KnowledgeHandler(BaseHTTPRequestHandler):
         encoded = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "private, no-store")
         self.send_header("Content-Length", str(len(encoded)))
         if principal:
             self.send_header("X-KnowledgeOS-Principal", principal["id"])
@@ -166,11 +175,19 @@ class KnowledgeHandler(BaseHTTPRequestHandler):
                 from . import __version__, __contract_version__
                 self._send(200, {"status": "ok", "version": __version__, "contract_version": __contract_version__, "nodes": service.db.first("SELECT count(*) AS count FROM node")["count"]})
                 return
+            header = self.headers.get("Authorization", "")
+            key = self.headers.get("X-KnowledgeOS-Library", routed_library(header))
+            self.service = service = self.server.libraries.resolve(key)
             if path in PUBLIC:
+                if key != "personal" and path != "/v1/auth/login":
+                    raise AuthorizationError("请使用已注册知识库的账号登录")
                 self._public(path, service)
                 return
-            principal = self.server.auth.authenticate(self.headers.get("Authorization"), service.participants,
-                                                      self.headers.get("X-KnowledgeOS-Client"))
+
+            def authenticate():
+                return self.server.libraries.authenticate(key, header, self.headers.get("X-KnowledgeOS-Client"))
+
+            principal = authenticate()
             if path == "/v1/participants/policy" and self.command == "POST":
                 self.server.auth.authorize(principal, "manage")
             self.server.auth.authorize(principal, PERMISSIONS.get(path, "read"))
@@ -186,6 +203,10 @@ class KnowledgeHandler(BaseHTTPRequestHandler):
                 self._send(405, {"error": "POST required"}, principal)
                 return
             body = self._body(LARGE_BODY.get(path, 1_048_576)) if self.command == "POST" else {}
+            if path in LIBRARY_PATHS:
+                result = self.server.libraries.dispatch(path, body, key, header)
+                self._send(200, {"data": result}, principal)
+                return
             if path in ("/v1/logic/preview", "/v1/logic/propose"):
                 is_table = body.get("kind") == "decision_table"
                 if path.endswith("propose"):
@@ -201,8 +222,10 @@ class KnowledgeHandler(BaseHTTPRequestHandler):
                         raise ValidationError("此入口仅供人员上传本地文件，请使用专属 Agent 通道")
                 # Never hold the shared DB lock while waiting for a file reader / OCR.
                 from .extraction_samples import read_sample
-                parsed = read_sample(body, self.server.sample_cache, principal["id"])
+                parsed = read_sample(body, self.server.sample_cache, (key, principal["id"]))
                 with service.db.lock:
+                    if authenticate() != principal:
+                        raise AuthorizationError("权限已变化，请重试")
                     service.refresh_registry()
                     if path.endswith("/import"):
                         from .personal_import import import_file
@@ -211,6 +234,8 @@ class KnowledgeHandler(BaseHTTPRequestHandler):
                         result = service.extraction_v2_sample(body, parsed=parsed)
             else:
                 with service.db.lock:
+                    if authenticate() != principal:
+                        raise AuthorizationError("权限已变化，请重试")
                     service.refresh_registry()
                     self._authorize_governed_mutation(path, body, principal)
                     result = self._dispatch(path, params, body, principal)
@@ -296,7 +321,7 @@ class KnowledgeHandler(BaseHTTPRequestHandler):
             if is_template and (not isinstance(body.get("patch"), dict) or not (body["patch"].get("op") == "template_package" or body["patch"].get("op") == "logic_asset" and body["patch"].get("kind") == "decision_table")):
                 raise ValidationError("expert templates require the governed template package workflow")
         else:
-            row = self.server.service.db.first("SELECT target_source FROM changeset WHERE id=?", (body.get("id"),))
+            row = self.service.db.first("SELECT target_source FROM changeset WHERE id=?", (body.get("id"),))
             if not row:
                 fallback = {"/v1/changesets/review": "review", "/v1/changesets/apply": "publish", "/v1/changesets/publish": "publish"}
                 self.server.auth.authorize(principal, fallback[path])
@@ -309,7 +334,7 @@ class KnowledgeHandler(BaseHTTPRequestHandler):
         self.server.auth.authorize(principal, specialized[path] if is_template else ordinary[path])
 
     def _dispatch(self, path, p, body, principal):
-        s = self.server.service
+        s = self.service
         from .service import envelope
         if path.startswith("/v1/logic"):
             from .logic_workbench import LogicWorkbench
@@ -341,7 +366,7 @@ class KnowledgeHandler(BaseHTTPRequestHandler):
         if path == "/v1/authoring/feedback":
             return s.authoring_feedback()
         if path == "/v1/session":
-            return {"principal": principal["id"], "roles": principal["roles"], "permissions": sorted(permissions_of(principal)),
+            return {"library": identity(s), "principal": principal["id"], "roles": principal["roles"], "permissions": sorted(permissions_of(principal)),
                     "kind": principal.get("kind"), "label": principal.get("label", principal["id"]), "owner": principal.get("owner"),
                     "credential_kind": principal.get("credential_kind"), "policy": s.participants.policy()}
         if path == "/v1/auth/logout":
@@ -368,6 +393,10 @@ class KnowledgeHandler(BaseHTTPRequestHandler):
             if self.command == "POST":
                 return envelope(s.participants.set_policy(body.get("changes"), principal["id"]))
             return envelope(s.participants.policy())
+        if path == "/v1/participants/humans":
+            human(principal)
+            return envelope(s.participants.create_human(username=body["username"], label=body.get("label"),
+                            password=body["password"], roles=body["roles"], actor=principal["id"]))
         if path == "/v1/participants/agents":
             owner = body.get("owner") or principal["id"]
             return envelope(s.participants.create_agent(slug=body.get("id"), label=body.get("label"), owner=owner, roles=body.get("roles") or ["agent"],
@@ -429,7 +458,12 @@ class KnowledgeHandler(BaseHTTPRequestHandler):
         if path == "/v1/instances/get":
             return s.instance_get(self._required(p, "key"))
         if path == "/v1/search":
-            return s.search(self._required(p, "query"), {"type": p["type"]} if p.get("type") else {}, p.get("mode", "hybrid"))
+            from .sharing import published
+            query = self._required(p, "query")
+            result = s.search(query, {"type": p["type"]} if p.get("type") else {}, p.get("mode", "hybrid"))
+            if not p.get("type") or p["type"] == "share":
+                result["data"].extend(published(s, query))
+            return result
         if path == "/v1/neighbors":
             return s.neighbors(self._required(p, "id"), p.get("relation_types"), p.get("depth", 1), p.get("as_of"), p.get("recorded_as_of"))
         if path == "/v1/history":

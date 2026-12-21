@@ -27,7 +27,8 @@ function tomlString(value: string) {
 }
 
 export function hostConfig(host: HostId, agentId: string, token: string, info: McpInfo): HostConfig {
-  const name = serverName(agentId);
+  const library = /^kos_([a-z][a-z0-9_-]{1,39})\./.exec(token)?.[1];
+  const name = serverName(agentId) + (library ? "-" + library : "");
   const http = { url: info.http_url, headers: { Authorization: `Bearer ${token}` } };
   const stdio = { command: info.stdio.command, args: info.stdio.args, env: { KNOWLEDGEOS_TOKEN: token, KNOWLEDGEOS_API_BASE_URL: info.api_base_url } };
   switch (host) {

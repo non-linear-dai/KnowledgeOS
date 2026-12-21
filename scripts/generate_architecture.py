@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MODEL = "docs/architecture.model.json"
 OUTPUTS = ("docs/architecture.md", "docs/architecture.html", "prototype/ontology-studio/public/architecture.html",
            "docs/architecture.sources.json")
-PATTERNS = ("scripts/personal.sh", "启动KnowledgeOS个人版.command", "pytests/test_personal.py", "src/**/*.py", "src/**/*.swift", "pytests/test_extraction_materials.py", "control/**/*", "knowledge/**/*", "connectors/**/*", "evaluation/**/*",
+PATTERNS = ("scripts/personal.sh", "启动KnowledgeOS个人版.command", "pytests/test_personal.py", "pytests/test_libraries.py", "pytests/test_extraction_runner.py", "src/**/*.py", "src/**/*.swift", "pytests/test_extraction_materials.py", "control/**/*", "knowledge/**/*", "connectors/**/*", "evaluation/**/*",
             "prototype/ontology-studio/app/**/*", "docs/*.md", "pytests/test_extraction_evaluation.py",
             "pytests/test_architecture_docs.py", "scripts/generate_architecture.py", MODEL,
             "README.md", "ROADMAP.md", "AGENTS.md", "pyproject.toml", "prototype/ontology-studio/package.json", ".github/workflows/ci.yml")

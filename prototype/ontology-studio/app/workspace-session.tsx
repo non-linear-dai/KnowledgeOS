@@ -1,13 +1,14 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { accessChanged, ApiError, loadSession, setSessionToken, signOut, type ApprovalPolicy, type UserSession } from "./knowledgeos-api";
+import { libraryToken, rememberLibrary, verifyLibrary, accessChanged, ApiError, loadSession, setSessionToken, signOut, type ApprovalPolicy, type UserSession } from "./knowledgeos-api";
 import { ProductLogin } from "./product-login";
 
 type SessionContext = {
   session: UserSession;
   setPolicy: (policy: ApprovalPolicy) => void;
   logout: () => Promise<void>;
+  openLibrary: (id: string) => Promise<void>;
 };
 const Context = createContext<SessionContext | null>(null);
 
@@ -33,7 +34,7 @@ export function WorkspaceSession({ children }: { children: ReactNode }) {
         setSession(null);
       }
     }
-    const timer = window.setInterval(refresh, 60_000);
+    const timer = window.setInterval(refresh, 10_000);
     window.addEventListener("focus", refresh);
     accessChanged.addEventListener("recheck", refresh);
     return () => {
@@ -50,10 +51,19 @@ export function WorkspaceSession({ children }: { children: ReactNode }) {
     finally { setSession(null); }
   }
 
-  if (!session) return <ProductLogin notice={notice} onLogin={setSession} />;
+  async function openLibrary(id: string) {
+    const next = await verifyLibrary(id);
+    if (!window.confirm("切换到「" + next.library?.name + "」？当前库未提交的草稿将清除。")) return;
+    // Remove links to the old record or source before mounting the new editor.
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+    setSessionToken(libraryToken(id));
+    setSession(next);
+  }
+
+  if (!session) return <ProductLogin notice={notice} onLogin={next => { rememberLibrary(next); setSession(next); }} />;
   // Remount on permission changes so drafts and open editors cannot outlive their grants.
-  const key = JSON.stringify([session.principal, session.permissions]);
-  return <Context.Provider key={key} value={{ session, logout, setPolicy: policy => setSession(current => current === session ? { ...current, policy } : current) }}>
+  const key = JSON.stringify([session.library?.id, session.principal, session.permissions]);
+  return <Context.Provider key={key} value={{ session, logout, openLibrary, setPolicy: policy => setSession(current => current === session ? { ...current, policy } : current) }}>
     {children}
   </Context.Provider>;
 }

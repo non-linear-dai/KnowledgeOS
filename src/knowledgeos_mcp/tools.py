@@ -101,7 +101,7 @@ def ontology_definition(client, args):
 
 def whoami(client, args):
     session = client.get("/v1/session")
-    return {"data": {key: session.get(key) for key in ("principal", "label", "kind", "owner", "roles", "permissions", "policy")}}
+    return {"data": {key: session.get(key) for key in ("principal", "label", "kind", "owner", "roles", "permissions", "policy", "library")}}
 
 
 def my_changesets(client, args):

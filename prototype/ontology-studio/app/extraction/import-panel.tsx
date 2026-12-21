@@ -5,7 +5,7 @@ import Link from "next/link";
 import {useSearchParams} from "next/navigation";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
-import {request} from "../knowledgeos-api";
+import {request,sessionSignal} from "../knowledgeos-api";
 import {announceReviewChange} from "../workspace-navigation";
 import {sampleBody,type SampleResult} from "./extraction-api";
 
@@ -31,7 +31,7 @@ export function ImportPanel({file,result}:{file:File;result:SampleResult}) {
   async function submit(){
     setBusy(true);setError("");
     try {
-      const data = await request<{data:Receipt}>("/v2/extraction/import",{ method:"POST",signal:AbortSignal.timeout(60_000),body:JSON.stringify({
+      const data = await request<{data:Receipt}>("/v2/extraction/import",{ method:"POST",signal:AbortSignal.any([sessionSignal(),AbortSignal.timeout(60_000)]),body:JSON.stringify({
         ...JSON.parse(await sampleBody(file,"")), name,version,reason,confirm:consent,instances:candidates,
         hash:result.source.document.content_hash, fingerprint:result.submission.contract.registry_fingerprint, assisted:!!result.agent,
       })});
@@ -50,7 +50,7 @@ export function ImportPanel({file,result}:{file:File;result:SampleResult}) {
   return <details className="change-section">
     <summary className="cursor-pointer font-medium">正式入库 · 登记原件与 {candidates.length} 个候选</summary>
     <fieldset disabled={busy} className="mt-3 min-w-0 space-y-3 text-sm">
-      <p>同一材料更新时沿用原来源名，填写新版本。原件将随个人库保存。以你本人的身份提交，发布仍需审核。</p>
+      <p>同一材料更新时沿用原来源名，填写新版本。原件将随当前库保存。以你本人的身份提交，发布仍需审核。</p>
       <div className="grid gap-3 sm:grid-cols-2"><label>来源名称<Input maxLength={128} value={name} onChange={e=>{setConsent(false);setName(e.target.value);}}/></label>
       <label>版本<Input maxLength={128} value={version} placeholder="例如 2026-12 或 v2" onChange={e=>{setConsent(false);setVersion(e.target.value);}}/></label></div>
       <label className="block">提交依据<Input maxLength={128} value={reason} onChange={e=>{setConsent(false);setReason(e.target.value);}} placeholder="说明材料出处和本次修改"/></label>

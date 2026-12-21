@@ -1,8 +1,8 @@
 # KnowledgeOS 当前架构
 
-基线：4.6.0 个人工作区、跨版本证据复核与文件评测。架构复核：2026-12-20。
+基线：4.7 开发版 · 多知识库、源文件同步和私有分享。架构复核：2026-12-21。
 
-统一知识信封连接 Git 真源、企业来源和受治理的外部 Agent；确定性内核负责校验、编译和发布，可选模型网关支持起草和抽取试跑。个人工作区独立运行，正式导入、事实确认和启用均需人员审核。离线评测只使用临时工作区。
+统一知识信封连接 Git 真源、企业来源和受治理的外部 Agent；确定性内核负责校验、编译和发布，可选模型网关支持起草和抽取试跑。各知识库独立运行，正式导入、事实确认和启用均需人员审核。离线评测只使用临时工作区。
 
 本页由 `docs/architecture.model.json` 生成；源指纹用于检测漂移，不能替代人工架构复核。历史版本见 [architecture-v3.md](architecture-v3.md)。
 
@@ -18,6 +18,9 @@
 
 | 模块 | 职责 | 实现依据 |
 |---|---|---|
+| 知识库管理与检索 | 个人库和每个团队库、分享库各自持有真源、凭证、索引、状态与账本。请求按凭证定位，每次跨库检索先核验所选库。切换库后清空草稿并取消旧请求。 | [src/knowledge_os/libraries.py](../src/knowledge_os/libraries.py) · [prototype/ontology-studio/app/library-bar.tsx](../prototype/ontology-studio/app/library-bar.tsx) · [prototype/ontology-studio/app/workspace-session.tsx](../prototype/ontology-studio/app/workspace-session.tsx) · [docs/knowledgeos-4.7.md](../docs/knowledgeos-4.7.md) · [pytests/test_libraries.py](../pytests/test_libraries.py) |
+| 私有分享 | 目标库保存经确认的脱敏副本、来源版本与审批记录。独立人员审核后才能发布。撤回移除在线内容并保留审计。 | [src/knowledge_os/sharing.py](../src/knowledge_os/sharing.py) |
+| 离线源文件同步 | 专用 Git 分支只传知识源文件和指纹清单。三方比较发现冲突时停止，兼容性校验通过后备份、预编译、重建并验账。 | [src/knowledge_os/source_sync.py](../src/knowledge_os/source_sync.py) · [src/knowledge_os/cli.py](../src/knowledge_os/cli.py) |
 | Studio | 本体、规则、模板、抽取配置、实例、统一审核和 Agent 管理；个人凭证仅在页面内存中。 | [prototype/ontology-studio/app/workspace-shell.tsx](../prototype/ontology-studio/app/workspace-shell.tsx) · [prototype/ontology-studio/app/account-dialog.tsx](../prototype/ontology-studio/app/account-dialog.tsx) · [prototype/ontology-studio/app/changesets/changesets-workspace.tsx](../prototype/ontology-studio/app/changesets/changesets-workspace.tsx) · [prototype/ontology-studio/app/changesets/maintenance.tsx](../prototype/ontology-studio/app/changesets/maintenance.tsx) · [prototype/ontology-studio/app/extraction/import-panel.tsx](../prototype/ontology-studio/app/extraction/import-panel.tsx) |
 | 可选编写助手网关 | knowledgeos-assistant 调用模型，转发用户身份访问公开 API 获取上下文及试运行；返回建议，不提交知识。 | [src/knowledgeos_assistant/gateway.py](../src/knowledgeos_assistant/gateway.py) · [src/knowledgeos_assistant/providers.py](../src/knowledgeos_assistant/providers.py) · [src/knowledge_os/authoring.py](../src/knowledge_os/authoring.py) · [docs/authoring-assistant.md](../docs/authoring-assistant.md) |
 | 抽取 Agent 宿主 | knowledgeos-extractor 复用助手模型适配器，按需补抽标签和自由文本，执行引用检查、语义复核与纠错。显式授权的命令可提议变更。 | [src/knowledgeos_extractor/runner.py](../src/knowledgeos_extractor/runner.py) · [src/knowledgeos_extractor/client.py](../src/knowledgeos_extractor/client.py) · [src/knowledgeos_extractor/__main__.py](../src/knowledgeos_extractor/__main__.py) · [docs/extraction-agent.md](../docs/extraction-agent.md) |
@@ -38,6 +41,10 @@
 - 可选编写助手网关 → 抽取 Agent 宿主：核对负责人后只读预演
 - 抽取 Agent 宿主 → 本机 MCP 适配层：Agent 专属凭证提交候选、验证和优化配置
 - 本机 MCP 适配层 → HTTP API 与 CLI：Agent 本人凭证的公开 API 调用
+- HTTP API 与 CLI → 知识库管理与检索：校验库与凭证并选择独立服务
+- 知识库管理与检索 → 私有分享：双库授权、审核、发布与撤回
+- 私有分享 → 三库与恢复：目标库持久副本与审计事件
+- 离线源文件同步 → Git 真源与企业来源：单库源文件版本和冲突检测
 - HTTP API 与 CLI → 参与者与审批：身份、权限与审批判定
 - HTTP API 与 CLI → 确定性知识内核：统一应用服务
 - 确定性知识内核 → 抽取 v2 契约与验收：抽取契约、来源登记、预检与提案
@@ -48,6 +55,6 @@
 
 ## 边界
 
-- 多 Agent 目前只支持本机接入；协作空间、任务租约、到期自动复核和公网 OAuth 尚未实现。
+- 多 Agent 目前只支持本机接入。任务租约、到期自动复核和公网 OAuth 尚未实现。分享库不提供匿名访问。
 - 检索向量为本地确定性哈希；真实业务连接器和学习型 embedding 仍是部署扩展点。
 - 离线评测仅含合成示例，按 Git 背景重放；不含生产连接器状态、关系评分、规则召回或实际模型质量承诺。

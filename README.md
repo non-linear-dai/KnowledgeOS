@@ -10,6 +10,12 @@ Node + attrs + assertions + relations + logic_refs
 
 Cost analysis, industry research, project management, and future domains all use that contract. Domain packs only define how agents retrieve, reason, calculate, assemble context, and call tools.
 
+## Multiple libraries · 4.7 development
+
+[Setup, source sync, review and recovery](docs/knowledgeos-4.7.md) · [Joint acceptance tests](pytests/test_libraries.py)
+
+Use the personal launcher below. Sign in with a local account and select the library name in the top bar to register or connect other libraries. Team and shared libraries have independent accounts and storage. Publishing a reviewed excerpt makes it visible to authorized members of the destination library only.
+
 ## Personal workspace · 4.6.0
 
 [Release notes and upgrade guide](docs/knowledgeos-4.6.md) · [Roadmap](ROADMAP.md) · [GitHub Release](https://github.com/non-linear-dai/KnowledgeOS/releases/tag/v4.6.0)

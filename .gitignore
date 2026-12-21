@@ -20,3 +20,8 @@ __pycache__/
 /.preview-tools/
 
 /.personal/
+
+/runtime/source-sync.git/
+/.sync-backups/
+/.sync-*/
+*.libraries/

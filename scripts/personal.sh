@@ -30,7 +30,12 @@ for p in 5273 8887 8890 8891; do
   fi
 done
 snapshot() {
-  "$KOS" --root "$DATA" backup-full "$HOME_DIR/backups/$(date '+%Y%m%d-%H%M%S')-$$-$1" > "$HOME_DIR/logs/backup.log"
+  local stamp="$(date '+%Y%m%d-%H%M%S')-$$-$1" library
+  "$KOS" --root "$DATA" backup-full "$HOME_DIR/backups/$stamp" > "$HOME_DIR/logs/backup.log" || return 1
+  for library in "$DATA.libraries"/*; do
+    [ -f "$library/runtime/knowledge.state.db" ] || continue
+    "$KOS" --root "$library" backup-full "$HOME_DIR/backups/libraries/${library##*/}/$stamp" >> "$HOME_DIR/logs/backup.log" || return 1
+  done
 }
 if [ -e "$DATA" ]; then
   snapshot before

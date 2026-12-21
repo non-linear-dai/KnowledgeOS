@@ -8,6 +8,7 @@ import threading
 import uuid
 import sys
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from .core import Config, ConflictError, IntegrityError, json_text, utcnow
@@ -36,8 +37,25 @@ else:
 
 
 class RuntimeLease:
+    _owner = ContextVar("offline_workspace", default=None)
+
+    @classmethod
+    @contextmanager
+    def offline(cls, config):
+        """Hold one exclusive lease across a same-context backup, rebuild and verification."""
+        lease = cls(config, exclusive=True)
+        token = cls._owner.set(config.root)
+        try:
+            yield
+        finally:
+            cls._owner.reset(token)
+            lease.close()
+
     def __init__(self, config: Config, exclusive=False):
         config.ensure_runtime()
+        if self._owner.get() == config.root:
+            self.file = None
+            return
         self.file = (config.runtime / ".state.lock").open("a+b")
         try:
             if sys.platform == "win32":
@@ -56,7 +74,7 @@ class RuntimeLease:
             raise
 
     def close(self):
-        if self.file.closed:
+        if self.file is None or self.file.closed:
             return
         try:
             if sys.platform == "win32":
@@ -152,6 +170,11 @@ CREATE TABLE IF NOT EXISTS durable.extraction_queue_item(id TEXT PRIMARY KEY,kin
  actor TEXT NOT NULL,submission_id TEXT NOT NULL,document_id TEXT NOT NULL,document_version TEXT NOT NULL,local_id TEXT NOT NULL,
  target_id TEXT,predicate TEXT,payload_json TEXT NOT NULL,created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS durable.idx_extraction_queue_kind ON extraction_queue_item(kind,status,created_at);
+CREATE TABLE IF NOT EXISTS durable.library(singleton INTEGER PRIMARY KEY CHECK(singleton=1),id TEXT NOT NULL,
+ name TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('team','shared')));
+CREATE TABLE IF NOT EXISTS durable.library_share(id TEXT PRIMARY KEY,source_version TEXT NOT NULL,content_json TEXT NOT NULL,
+ target_version TEXT NOT NULL,submitted_by TEXT NOT NULL,status TEXT NOT NULL,reviewed_by TEXT,published_by TEXT,
+ created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS durable.schema_migration(version INTEGER PRIMARY KEY,applied_at TEXT NOT NULL);
 INSERT OR IGNORE INTO durable.schema_migration VALUES(1,strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 INSERT OR IGNORE INTO durable.schema_migration VALUES(4,strftime('%Y-%m-%dT%H:%M:%fZ','now'));
