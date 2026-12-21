@@ -1,0 +1,38 @@
+name: Publish KnowledgeOS v4.8.0
+on:
+  push:
+    branches: [codex/publish-v4.8.0]
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.event.created && github.repository == 'non-linear-dai/KnowledgeOS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publish the tested main commit as v4.8.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: non-linear-dai/KnowledgeOS
+        run: |
+          set -eu
+          test "$(gh api repos/non-linear-dai/KnowledgeOS/commits/main --jq .sha)" = "2e0960786b8281479bf993df3a18086f4a1119b2"
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## KnowledgeOS 4.8.0
+          
+          本版把历史问答、关系查询和多库检索接入同一套证据规则，包含自 v4.6.0 以来的多知识库功能。
+          
+          ### 主要变化
+          
+          - **历史引用**　Agent 直接引用按业务时点筛选的断言。尚未生效、已过期或已被替代的记录不能用于该时点的回答。
+          - **检索与路径**　支持类型内别称、方向明确的单跳及多跳关系检索、时态事实筛选和结果重排。关系命中会返回路径和证据。起点有歧义或缺少路径时会报告知识缺口。
+          - **多库协作**　个人库、团队库与分享库分别授权，跨库搜索保留各自身份。支持审核分享、撤回和源文件同步。跨设备同步仍需配合完整备份。
+          - **离线运行**　默认无需模型。可选本地嵌入及重排模型，权重需自行提供。附 30 道合成检索回归题，尚未用真实业务问题和模型权重评估泛化效果。
+          
+          ### 使用和升级
+          
+          下载下方源码包。macOS 用户可在解压目录执行 `bash scripts/personal.sh`。升级前请先停服，分别备份每个库的真源、原件及配对的状态库和账本。已有独立库需核对并引入 `control/retrieval.yaml`，重建索引、验证账本，再重新获取 Agent 请求包和抽取契约。控制与 API 契约保留 4.6，持久库 schema 保留 7。
+          
+          [检索与升级指南](https://github.com/non-linear-dai/KnowledgeOS/blob/v4.8.0/docs/knowledgeos-4.8.md) · [多库使用指南](https://github.com/non-linear-dai/KnowledgeOS/blob/v4.8.0/docs/knowledgeos-4.7.md) · [完整变更](https://github.com/non-linear-dai/KnowledgeOS/compare/v4.6.0...v4.8.0)
+          NOTES
+          gh release create v4.8.0 --target 2e0960786b8281479bf993df3a18086f4a1119b2 --title "KnowledgeOS 4.8.0" --notes-file "$RUNNER_TEMP/notes.md"
