@@ -156,7 +156,11 @@ class Libraries:
                 query = body["query"].strip()
                 if not 1 <= len(query) <= 256:
                     raise ValidationError("请输入 1–256 字检索词")
-                return [item for key in scope for item in search(selected[key][0], query)]
+                hits = [item for key in scope for item in search(
+                    selected[key][0], query, mode=body.get("mode", "hybrid"), typ=body.get("type"),
+                    domain=body.get("domain"), as_of=body.get("as_of"))]
+                # Stable ties preserve the requested library order. Never join paths across libraries.
+                return sorted(hits, key=lambda item: -item.get("score", 0))
             if path == "/v1/libraries/register":
                 if current != "personal":
                     raise AuthorizationError("请在个人库注册新库")

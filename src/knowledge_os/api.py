@@ -460,8 +460,10 @@ class KnowledgeHandler(BaseHTTPRequestHandler):
         if path == "/v1/search":
             from .sharing import published
             query = self._required(p, "query")
-            result = s.search(query, {"type": p["type"]} if p.get("type") else {}, p.get("mode", "hybrid"))
-            if not p.get("type") or p["type"] == "share":
+            result = s.search(query, {"type": p["type"]} if p.get("type") else {}, p.get("mode", "hybrid"),
+                              domain=p.get("domain"), as_of=p.get("as_of"))
+            info = result["source_status"]
+            if not (info["steps"] or info.get("predicate") or info["as_of"] or info["domain"]) and p.get("type") in (None, "share"):
                 result["data"].extend(published(s, query))
             return result
         if path == "/v1/neighbors":

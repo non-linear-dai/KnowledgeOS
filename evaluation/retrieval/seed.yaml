@@ -1,0 +1,31 @@
+# Synthetic smoke suite for the five authored entities.
+- {query: 'product:servo-module', id: 'product:servo-module'}
+- {query: SERVO-MODULE-X1, id: 'product:servo-module'}
+- {query: Servo Module X1, id: 'product:servo-module'}
+- {query: servo module, id: 'product:servo-module'}
+- {query: Acme, id: 'org:acme'}
+- {query: Acme Industrial Systems, id: 'org:acme'}
+- {query: 'market:industrial-automation', id: 'market:industrial-automation'}
+- {query: ATLAS, id: 'project:atlas'}
+- {query: ATLAS-M1, id: 'task:atlas-m1'}
+- {query: governed delivery milestone, id: 'task:atlas-m1'}
+- {query: 伺服模块, id: 'product:servo-module'}
+- {query: 伺服组件, id: 'product:servo-module'}
+- {query: 伺服模组, id: 'product:servo-module'}
+- {query: 中档伺服组件, id: 'product:servo-module'}
+- {query: 工业自动化市场, id: 'market:industrial-automation'}
+- {query: 工厂自动化市场, id: 'market:industrial-automation'}
+- {query: 伺服模块由谁供应？, id: 'org:acme', path: ['-supplies']}
+- {query: 谁供应 Servo Module X1？, id: 'org:acme', path: ['-supplies']}
+- {query: "Who supplies SERVO-MODULE-X1?", id: 'org:acme', path: ['-supplies']}
+- {query: Acme 供应哪些产品？, id: 'product:servo-module', path: ['+supplies']}
+- {query: Acme 参与哪些市场？, id: 'market:industrial-automation', path: ['+participates_in']}
+- {query: ATLAS 包含哪些任务？, id: 'task:atlas-m1', path: ['+contains']}
+- {query: ATLAS-M1 属于哪个项目？, id: 'project:atlas', path: ['-contains']}
+- {query: ATLAS-M1 依赖谁？, id: 'org:acme', path: ['+depends_on']}
+- {query: 哪些项目依赖 Acme？, id: 'project:atlas', path: ['-depends_on', '-contains']}
+- {query: 伺服模块的供应商参与哪些市场？, id: 'market:industrial-automation', path: ['-supplies', '+participates_in']}
+- {query: 哪些项目依赖伺服模块的供应商？, id: 'project:atlas', path: ['-supplies', '-depends_on', '-contains']}
+- {query: 不存在的型号Z999由谁供应？, id: null}
+- {query: Acme 由谁供应？, id: null}
+- {query: ATLAS-M1 供应哪些产品？, id: null}

@@ -1,6 +1,6 @@
 # KnowledgeOS 当前架构
 
-基线：4.7 开发版 · 多知识库、源文件同步和私有分享。架构复核：2026-12-21。
+基线：4.8.0 · 时态检索、关系路径与多知识库。架构复核：2026-12-22。
 
 统一知识信封连接 Git 真源、企业来源和受治理的外部 Agent；确定性内核负责校验、编译和发布，可选模型网关支持起草和抽取试跑。各知识库独立运行，正式导入、事实确认和启用均需人员审核。离线评测只使用临时工作区。
 
@@ -19,6 +19,7 @@
 | 模块 | 职责 | 实现依据 |
 |---|---|---|
 | 知识库管理与检索 | 个人库和每个团队库、分享库各自持有真源、凭证、索引、状态与账本。请求按凭证定位，每次跨库检索先核验所选库。切换库后清空草稿并取消旧请求。 | [src/knowledge_os/libraries.py](../src/knowledge_os/libraries.py) · [prototype/ontology-studio/app/library-bar.tsx](../prototype/ontology-studio/app/library-bar.tsx) · [prototype/ontology-studio/app/workspace-session.tsx](../prototype/ontology-studio/app/workspace-session.tsx) · [docs/knowledgeos-4.7.md](../docs/knowledgeos-4.7.md) · [pytests/test_libraries.py](../pytests/test_libraries.py) |
+| 检索与引用 | 按领域筛选词表、身份、文字和向量候选，按方向与有效期查找路径。Agent 引用与上下文共用断言筛选规则。可选本地模型，默认离线检索。 | [src/knowledge_os/retrieval](../src/knowledge_os/retrieval) · [control/retrieval.yaml](../control/retrieval.yaml) · [src/knowledge_os/agent.py](../src/knowledge_os/agent.py) · [pytests/test_retrieval.py](../pytests/test_retrieval.py) · [docs/knowledgeos-4.8.md](../docs/knowledgeos-4.8.md) |
 | 私有分享 | 目标库保存经确认的脱敏副本、来源版本与审批记录。独立人员审核后才能发布。撤回移除在线内容并保留审计。 | [src/knowledge_os/sharing.py](../src/knowledge_os/sharing.py) |
 | 离线源文件同步 | 专用 Git 分支只传知识源文件和指纹清单。三方比较发现冲突时停止，兼容性校验通过后备份、预编译、重建并验账。 | [src/knowledge_os/source_sync.py](../src/knowledge_os/source_sync.py) · [src/knowledge_os/cli.py](../src/knowledge_os/cli.py) |
 | Studio | 本体、规则、模板、抽取配置、实例、统一审核和 Agent 管理；个人凭证仅在页面内存中。 | [prototype/ontology-studio/app/workspace-shell.tsx](../prototype/ontology-studio/app/workspace-shell.tsx) · [prototype/ontology-studio/app/account-dialog.tsx](../prototype/ontology-studio/app/account-dialog.tsx) · [prototype/ontology-studio/app/changesets/changesets-workspace.tsx](../prototype/ontology-studio/app/changesets/changesets-workspace.tsx) · [prototype/ontology-studio/app/changesets/maintenance.tsx](../prototype/ontology-studio/app/changesets/maintenance.tsx) · [prototype/ontology-studio/app/extraction/import-panel.tsx](../prototype/ontology-studio/app/extraction/import-panel.tsx) |

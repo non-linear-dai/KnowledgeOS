@@ -117,6 +117,10 @@ def test_tools_have_valid_schemas_and_read_the_governed_layer(stack):
     assert definition["matches"][0]["kind"] == "concept" and definition["vocabulary_terms"]
     missing = tool(stack, "ontology_definition", {"id": "no_such_thing"})
     assert missing["isError"] is True and "ontology_catalog" in missing["content"][0]["text"]
+    supplier = tool(stack, "search_knowledge", {"query": "伺服组件由谁供应？", "domain": "cost",
+                    "mode": "temporal_graph_first", "as_of": "2026-09-10T00:00:00Z"})["structuredContent"]
+    assert supplier["data"][0]["id"] == "org:acme" and supplier["data"][0]["steps"] == ["-supplies"]
+    assert supplier["trace_refs"] == supplier["data"][0]["evidence_refs"]
     found = tool(stack, "search_knowledge", {"query": "Acme"})["structuredContent"]["data"]
     assert found and found[0]["id"] == "org:acme"
     entity = tool(stack, "get_entity", {"id": "org:acme"})["structuredContent"]
