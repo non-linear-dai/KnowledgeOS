@@ -194,12 +194,12 @@ def render(contract):
         for relation in relations:
             ends = "；".join(f"{names.get(edge['source_type'], edge['source_type'])} → {names.get(edge['target_type'], edge['target_type'])}" for edge in relation.get("endpoints") or [])
             lines.append(f"- {_name(relation)}：{ends}")
-        add("relations", "relations", "关系", "只使用以下关系并遵守方向；两端可以是本次的新实例（`local_id`）或已有实例（`node_id`）。证据要能看出关系本身，并用 subject、object、context 角色标注。\n\n" + "\n".join(lines))
+        add("relations", "relations", "关系", "只使用以下关系并遵守方向；两端可以是本次的新实例（`local_id`）或已有实例（`node_id`）。只列在关系终点且不在抽取概念清单的类型，仅可引用原文已有的完整版本 node_id，不能新建或修改。证据要能看出关系本身，并用 subject、object、context 角色标注。\n\n" + "\n".join(lines))
     slots = contract.get("rule_slots") or []
     if slots:
         lines = [f"- `{slot['logic_ref']}` {_label(slot.get('label'))}（{SLOT_LABELS.get(slot['kind'], slot['kind'])}；主体 {names.get(slot['subject_concept'], slot['subject_concept'])}；属性 {_join(f'`{item}`' for item in slot['predicates'])}）"
                  + (f"：{slot['summary']}" if slot.get("summary") else "") for slot in slots]
-        add("rule_signals", "rule_signals", "规则信号", "遇到“不得低于”“必须”“超过……则……”等规范性条款，记录为 `rule_signals`（条款原文、主体概念、属性、算子原文、取值原文、适用范围原文）。能对应时填 `logic_ref_hint`。不要起草或修改逻辑。\n\n已发布逻辑：\n" + "\n".join(lines))
+        add("rule_signals", "rule_signals", "规则信号", "遇到“不得低于”“必须”“超过……则……”等规范性条款，记录为 `rule_signals`（条款原文、主体概念、属性、算子原文、取值原文、适用范围原文）。条件、例外、比较符、值和单位须与同一条款原文一致，缺失范围留空待核对。能对应时填 `logic_ref_hint`。不要起草或修改逻辑。\n\n逻辑对照（草稿仅供复核）：\n" + "\n".join(lines))
     checks = [f"- 引文匹配：{'精确' if acceptance.get('quote_match') == 'exact' else '允许全角与空白差异，但偏移仍按原文计算'}；`quote` 必须等于块文本 `text[start:end]`，偏移按 Unicode 码点计算，用代码计算，不要让模型生成。"]
     if acceptance.get("min_confidence"):
         checks.append(f"- 置信度低于 {acceptance['min_confidence']} 的项不会进入提案。")

@@ -36,7 +36,7 @@ def unchanged_files(root):
 
 
 def test_versions_iri_roundtrip_and_legacy_registry(workspace):
-    assert (__version__, __contract_version__) == ('4.8.0', '4.6')
+    assert (__version__, __contract_version__) == ('4.9.0', '4.6')
     registry = Registry(Config(workspace)); contract = SemanticContract(registry)
     for kind in ('concept', 'predicate', 'relation', 'entity', 'assertion', 'source'):
         identifier = '组织:a/b #1%'
@@ -210,7 +210,7 @@ def test_competency_regression_and_skill_acceptance(service, workspace):
 
 def test_backup_manifest_revision_retained_and_future_rejected(service, workspace, tmp_path):
     service.close(); folder = tmp_path / 'backup'; manifest = backup(Config(workspace), folder)
-    assert manifest['application_version'] == '4.8.0' and manifest['durable_schema_version'] == 7
+    assert manifest['application_version'] == '4.9.0' and manifest['durable_schema_version'] == 7
     manifest['durable_schema_version'] = 99; (folder / 'manifest.json').write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(ValidationError, match='newer'):
         restore(Config(workspace), folder)
@@ -225,8 +225,19 @@ def test_semantic_api_permissions_identity_and_version(service):
         conn.request(method, path, json.dumps(body) if body else None, {'Authorization': 'Bearer '+token, 'Content-Type': 'application/json'})
         result = conn.getresponse(); payload = json.loads(result.read()); status = result.status; conn.close(); return status, payload
     try:
-        assert call('GET', '/health')[1]['version'] == '4.8.0'
+        assert call('GET', '/health')[1]['version'] == '4.9.0'
         assert call('GET', '/v1/semantics')[0] == 200
+        status, response = call("POST", "/v2/extraction/contract", body={
+            "protocol_version": "knowledgeos.extraction.v2", "message_type": "contract_request",
+            "scope": {"domains": ["experience"]}})
+        assert status == 200
+        contract = response["data"]
+        assert "experience_case" in {c["id"] for c in contract["concepts"]}
+        assert "route_step" not in {c["id"] for c in contract["concepts"]}
+        assert any(r["id"] == "case_about" and any(e["target_type"] == "route_step" for e in r["endpoints"])
+                   for r in contract["relations"])
+        status, response = call("GET", "/v1/search?query=dependencies%20of%20ATLAS%3A%3AATLAS-M1&domain=experience")
+        assert status == 200 and response["data"][0]["id"] == "org:acme"
         assert call('POST', '/v1/ontology/request', body={'goal': 'model', 'material': 'material'})[0] == 403
         request, output = ontology_packet(service)
         status, data = call('POST', '/v1/ontology/propose', 'agent-token', {'request': request, 'model_output': output, 'actor': 'spoof', 'reason': 'Model'})

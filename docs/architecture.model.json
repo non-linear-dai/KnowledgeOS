@@ -1,7 +1,7 @@
 {
   "title": "KnowledgeOS 当前架构",
-  "reviewed_on": "2026-12-22",
-  "baseline": "4.8.0 · 时态检索、关系路径与多知识库",
+  "reviewed_on": "2026-12-27",
+  "baseline": "4.9.0 · 企业经验与上下文检索",
   "summary": "统一知识信封连接 Git 真源、企业来源和受治理的外部 Agent；确定性内核负责校验、编译和发布，可选模型网关支持起草和抽取试跑。各知识库独立运行，正式导入、事实确认和启用均需人员审核。离线评测只使用临时工作区。",
   "principles": [
     "所有领域共用 Node + attrs + assertions + relations + logic_refs；领域包只改变行为。",
@@ -12,7 +12,8 @@
   ],
   "components": [
     {"id": "libraries", "name": "知识库管理与检索", "responsibility": "个人库和每个团队库、分享库各自持有真源、凭证、索引、状态与账本。请求按凭证定位，每次跨库检索先核验所选库。切换库后清空草稿并取消旧请求。", "refs": ["src/knowledge_os/libraries.py", "prototype/ontology-studio/app/library-bar.tsx", "prototype/ontology-studio/app/workspace-session.tsx", "docs/knowledgeos-4.7.md", "pytests/test_libraries.py"]},
-    {"id": "retrieval", "name": "检索与引用", "responsibility": "按领域筛选词表、身份、文字和向量候选，按方向与有效期查找路径。Agent 引用与上下文共用断言筛选规则。可选本地模型，默认离线检索。", "refs": ["src/knowledge_os/retrieval", "control/retrieval.yaml", "src/knowledge_os/agent.py", "pytests/test_retrieval.py", "docs/knowledgeos-4.8.md"]},
+    {"id": "experience", "name": "企业经验", "responsibility": "跨业务案例关联版本化实绩和反例。经验仅作参考，转为决策表须通过案例验证与独立专家审核。证据变化时追踪下游影响，保留历史运行。", "refs": ["control/ontology/experience.yaml", "control/domains/experience/pack.yaml", "docs/knowledgeos-4.9.md", "pytests/test_foundation_49.py", "src/knowledge_os/outcomes.py", "src/knowledge_os/experience.py", "pytests/test_experience_p1.py"]},
+    {"id": "retrieval", "name": "检索与引用", "responsibility": "按领域筛选词表、身份、文字和向量候选，按业务范围、成员、方向与有效期查找路径。Agent 引用与上下文共用断言筛选规则。可选本地模型，默认离线检索。", "refs": ["src/knowledge_os/retrieval", "control/retrieval.yaml", "src/knowledge_os/agent.py", "pytests/test_retrieval.py", "docs/knowledgeos-4.8.md"]},
     {"id": "sharing", "name": "私有分享", "responsibility": "目标库保存经确认的脱敏副本、来源版本与审批记录。独立人员审核后才能发布。撤回移除在线内容并保留审计。", "refs": ["src/knowledge_os/sharing.py"]},
     {"id": "sync", "name": "离线源文件同步", "responsibility": "专用 Git 分支只传知识源文件和指纹清单。三方比较发现冲突时停止，兼容性校验通过后备份、预编译、重建并验账。", "refs": ["src/knowledge_os/source_sync.py", "src/knowledge_os/cli.py"]},
     {"id": "studio", "name": "Studio", "responsibility": "本体、规则、模板、抽取配置、实例、统一审核和 Agent 管理；个人凭证仅在页面内存中。", "refs": ["prototype/ontology-studio/app/workspace-shell.tsx", "prototype/ontology-studio/app/account-dialog.tsx", "prototype/ontology-studio/app/changesets/changesets-workspace.tsx", "prototype/ontology-studio/app/changesets/maintenance.tsx", "prototype/ontology-studio/app/extraction/import-panel.tsx"]},
@@ -25,7 +26,7 @@
     {"id": "extraction", "name": "抽取 v2 契约与验收", "responsibility": "Studio 与 Agent 可只读解析样本、生成映射并定向复检，按需复用解析并分派异常。审核反馈可生成说明卡草稿，对照历史快照并汇总运行费用。人员可核对后正式导入原件，外部 Agent 使用专属凭证登记来源。沿版本链追溯证据并生成复核任务。内核校验字段、坐标、识别质量、身份与约束，按权威策略分流，变更须经审核。", "refs": ["src/knowledge_os/extraction_v2.py", "src/knowledge_os/personal_import.py", "src/knowledge_os/maintenance.py", "src/knowledge_os/extraction_structure.py", "src/knowledge_os/extraction_runtime.py", "src/knowledge_os/extraction_replay.py", "src/knowledge_os/extraction_samples.py", "src/knowledge_os/material_parser.py", "src/knowledge_os/recognize.swift", "prototype/ontology-studio/app/extraction/sample-panel.tsx", "docs/extraction-samples.md", "src/knowledge_os/normalization.py", "src/knowledge_os/entity_resolution.py", "src/knowledge_os/extraction_feedback.py", "control/extraction/v2", "docs/extraction-v2.md"]},
     {"id": "truth", "name": "Git 真源与企业来源", "responsibility": "control/ 定义契约和行为，knowledge/ 保存编写知识；企业业务系统继续维持运营事实权威，通用 NDJSON Connector 提供映射、摄入与持久重放记录。", "refs": ["control", "knowledge", "connectors", "src/knowledge_os/connector.py"]},
     {"id": "storage", "name": "三库与恢复", "responsibility": "knowledge.index.db 可丢弃；knowledge.state.db（schema 7）保存 ChangeSet、outbox、连接器记录、来源原件/快照、运行和参与者；knowledge.ledger.db 为追加式哈希链。个人版将真源、state 和 ledger 一起离线备份并在新目录恢复。", "refs": ["src/knowledge_os/storage.py", "src/knowledge_os/recovery.py", "docs/knowledgeos-4.5.md", "docs/knowledgeos-4.6.md", "scripts/personal.sh", "启动KnowledgeOS个人版.command"]},
-    {"id": "evaluation", "name": "离线抽取评测", "responsibility": "人工标注套件 + 保存的 Agent 提交 → 每案例复制 Git 基线到临时目录 → 编译/登记来源/重新预检 → 一对一匹配与七项 micro 指标 → JSON 报告和 CI 退出码。个人评测另计原件字段、引文、身份、检索名次及人工填报的时间和费用。两类评测均不调用模型或读写原 runtime。", "refs": ["src/knowledge_os/extraction_evaluation.py", "src/knowledge_os/personal_evaluation.py", "pytests/test_personal.py", "evaluation/extraction", "pytests/test_extraction_evaluation.py", "docs/extraction-evaluation.md", ".github/workflows/ci.yml"]}
+    {"id": "evaluation", "name": "离线抽取评测", "responsibility": "人工标注套件 + 保存的 Agent 提交 → 每案例复制 Git 基线到临时目录 → 编译/登记来源/重新预检 → 一对一匹配与八项 micro 指标 → JSON 报告和 CI 退出码。个人评测另计原件字段、引文、身份、检索名次及人工填报的时间和费用。两类评测均不调用模型或读写原 runtime。", "refs": ["src/knowledge_os/extraction_evaluation.py", "src/knowledge_os/personal_evaluation.py", "pytests/test_personal.py", "evaluation/extraction", "pytests/test_extraction_evaluation.py", "docs/extraction-evaluation.md", ".github/workflows/ci.yml"]}
   ],
   "flows": [
     ["studio", "api", "个人身份的读操作与提案"],
@@ -40,6 +41,7 @@
     ["sync", "truth", "单库源文件版本和冲突检测"],
     ["api", "participants", "身份、权限与审批判定"],
     ["api", "kernel", "统一应用服务"],
+    ["experience", "retrieval", "启用案例、关联对象与反例"],
     ["kernel", "extraction", "抽取契约、来源登记、预检与提案"],
     ["truth", "kernel", "Git 编译和连接器摄入"],
     ["kernel", "storage", "投影/状态事务与账本 outbox"],

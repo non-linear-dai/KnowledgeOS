@@ -10,6 +10,12 @@ Node + attrs + assertions + relations + logic_refs
 
 Cost analysis, industry research, project management, and future domains all use that contract. Domain packs only define how agents retrieve, reason, calculate, assemble context, and call tools.
 
+## Enterprise experience · 4.9.0
+
+[GitHub Release](https://github.com/non-linear-dai/KnowledgeOS/releases/tag/v4.9.0) · [Try a retrospective and check its evidence](docs/knowledgeos-4.9.md) · [Cross-domain acceptance tests](pytests/test_foundation_49.py) · [Outcome and rule governance tests](pytests/test_experience_p1.py)
+
+The experience domain links reviewed cases to business objects and counterexamples. Versioned outcome imports support expert-reviewed decision tables, impact analysis and historical replay. Scoped queries retain the membership path. Rule extraction checks individual components and routes incomplete scope and draft logic to review.
+
 ## Retrieval · 4.8.0
 
 [Query examples, ranking modes and offline models](docs/knowledgeos-4.8.md) · [Retrieval tests](pytests/test_retrieval.py) · [GitHub Release](https://github.com/non-linear-dai/KnowledgeOS/releases/tag/v4.8.0)
@@ -116,7 +122,7 @@ For an offline, checksummed database-only backup, stop API/CLI writers and run `
 
 In PowerShell, set server credentials with `$env:KNOWLEDGEOS_AUTH_MODE = 'required'` and `$env:KNOWLEDGEOS_AUTH_TOKENS = '{"replace-with-a-long-random-token":{"principal":"local:admin","roles":["admin"]}}'` before running `knowledgeos serve`. The repository-local `bin/knowledgeos` file remains available on Unix; Windows uses the installed `knowledgeos` entry point.
 
-The current control/API contract is **4.6**, with backend, MCP adapter and Studio versions **4.8.0** (durable state schema 7). See [4.6](docs/knowledgeos-4.6.md) for personal use and migration, [4.5](docs/knowledgeos-4.5.md) for extraction protocol v2 and local multi-agent access, and [4.0](docs/knowledgeos-4.0.md) for semantic modeling. CI validates the Python backend and TypeScript Studio separately.
+The current control/API contract is **4.6**, with backend and MCP **4.9.0**, Studio **4.8.0** (durable state schema 7). See [4.6](docs/knowledgeos-4.6.md) for personal use and migration, [4.5](docs/knowledgeos-4.5.md) for extraction protocol v2 and local multi-agent access, and [4.0](docs/knowledgeos-4.0.md) for semantic modeling. CI validates the Python backend and TypeScript Studio separately.
 
 ## Repository map
 

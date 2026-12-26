@@ -3,6 +3,7 @@ from ..core import ValidationError
 from ..semantic import MODEL_ID
 from .candidates import recall
 from .graph import explore, traverse
+from .context import scoped_member
 from .planner import MODES, intent, parse_time, typed_description
 
 
@@ -60,6 +61,14 @@ def search(service, query, filters, mode, domain, as_of):
         if len(steps) > policy.get("depth", 1) or any(s[1:] not in policy.get("relation_types", []) for s in steps):
             info["gap"] = "path_outside_domain"
             return [], info
+    paths = service.registry.retrieval.get("context_paths", [])
+    separator = next((token for token in ("::", "中的") if token in term), None) if paths else None
+    if separator:
+        parent, member = (part.strip() for part in term.split(separator, 1))
+        if not parent or not member:
+            info["gap"] = "anchor_not_found"
+            return [], info
+        return scoped_member(service, parent, member, steps, paths, scopes, types, as_of, pack, info), info
     candidates = recall(service, term, scopes, bool(as_of), mode, info, anchor=True)
     # Only a unique, literal identity or reviewed term can authorize traversal.
     identities = [c for c in candidates if "id" in c["reasons"]]

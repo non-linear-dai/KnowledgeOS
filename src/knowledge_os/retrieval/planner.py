@@ -54,7 +54,17 @@ def load_rules(config, ontology, predicates):
         for group in groups:
             if not isinstance(group, list) or not 2 <= len(group) <= 24 or not all(isinstance(t, str) and t.strip() for t in group):
                 raise ValidationError("invalid retrieval term group")
-    return {"terms": terms, "patterns": dict(sorted(patterns.items(), key=lambda p: -len(p[0]))),
+    paths = rules.get("context_paths", [])
+    if (not isinstance(paths, list) or len(paths) > 8 or any(
+            not isinstance(path, list) or not 1 <= len(path) <= 2 or any(
+                not isinstance(step, str) or not step or step[0] not in "+-" or step[1:] not in relations
+                for step in path) for path in paths)):
+        raise ValidationError("context paths require 1–2 registered directed relations")
+    advisory = rules.get("advisory_concepts", [])
+    if not isinstance(advisory, list) or any(not isinstance(c, str) or c not in concepts for c in advisory):
+        raise ValidationError("unknown advisory concept")
+    return {"context_paths": paths, "advisory_concepts": advisory,
+            "terms": terms, "patterns": dict(sorted(patterns.items(), key=lambda p: -len(p[0]))),
             "facts": dict(sorted(facts.items(), key=lambda p: -len(p[0]))),
             "modifiers": rules.get("modifiers", [])}
 

@@ -160,7 +160,8 @@ class Compiler:
                         raise ValidationError(f"{path}: invalid {key} timestamp {value}") from exc
         used = set(attrs) | {item["predicate"] for item in assertions}
         for identifier, binding in bindings.items():
-            if binding.get("required") and identifier not in used:
+            if binding.get("required") and (identifier not in used or
+                    isinstance(attrs.get(identifier), str) and not attrs[identifier].strip()):
                 raise ValidationError(f"{path}: concept {node['type']} requires predicate {identifier}")
             cardinality = binding.get("cardinality", "inherit")
             if cardinality == "inherit":
@@ -430,7 +431,7 @@ class Compiler:
                 [f"route-group:{spec['id']}:{spec['version']}:{item['id']}" for item in spec["groups"]] +
                 [f"route-step:{spec['id']}:{spec['version']}:{item['id']}" for item in spec["steps"]])
             for case in spec["cases"]:
-                if not workbench.preview(spec, case)["matches_expected"]:
+                if not workbench.preview(spec, case, compile_only=True)["matches_expected"]:
                     raise ValidationError(f"template {summary['id']} case {case['id']} no longer matches its expected operations")
         actual_items = {row["id"] for row in self.db.execute(
             "SELECT id FROM node WHERE type IN ('route_group','route_step') AND source_class='git_authored'")}

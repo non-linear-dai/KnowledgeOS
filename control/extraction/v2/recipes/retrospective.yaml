@@ -1,0 +1,18 @@
+format: knowledgeos.extraction-recipe.v1
+id: retrospective
+version: 1.0.0
+document_types: [retrospective]
+match:
+  title_patterns: ["复盘|经验总结|事件回顾|[Rr]etrospective"]
+mappings:
+  - {selector: {kind: key_value_label, pattern: "^案例编号$"}, concept: experience_case, role: instance_key}
+  - {selector: {kind: key_value_label, pattern: "^案例名称$"}, concept: experience_case, role: instance_label}
+  - {selector: {kind: key_value_label, pattern: "^(情境|业务背景)$"}, concept: experience_case, role: field, predicate: case_context}
+  - {selector: {kind: key_value_label, pattern: "^(实际选择|采取措施)$"}, concept: experience_case, role: field, predicate: case_action}
+  - {selector: {kind: key_value_label, pattern: "^(决策依据|选择原因)$"}, concept: experience_case, role: field, predicate: case_rationale}
+  - {selector: {kind: key_value_label, pattern: "^备选方案$"}, concept: experience_case, role: field, predicate: case_alternatives}
+  - {selector: {kind: key_value_label, pattern: "^实际结果$"}, concept: experience_case, role: field, predicate: case_outcome}
+  - {selector: {kind: key_value_label, pattern: "^结果分类$"}, concept: experience_case, role: field, predicate: case_result_kind}
+  - {selector: {kind: key_value_label, pattern: "^经验教训$"}, concept: experience_case, role: field, predicate: case_lesson}
+  - {selector: {kind: key_value_label, pattern: "^适用条件$"}, concept: experience_case, role: field, predicate: case_applicability}
+  - {selector: {kind: key_value_label, pattern: "^(例外情形|不适用条件)$"}, concept: experience_case, role: field, predicate: case_exclusions}

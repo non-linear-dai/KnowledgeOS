@@ -1,0 +1,8 @@
+id: case_applicability
+label: 适用条件
+value: { type: text, cardinality: one }
+storage: { mode: attr }
+semantics:
+  description: Explicit reuse conditions. Absence means unknown.
+policy: { temporal: none, evidence: required, history: git_only, embedding: true, write: reviewed, freshness: stable, authority: git_authored, provenance_tier: B }
+status: { lifecycle: active, equivalent_to: }

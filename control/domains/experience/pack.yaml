@@ -1,0 +1,23 @@
+id: experience
+label: 企业经验复用
+default_skill: experience-review
+concept_scopes: [experience_case, organization, market, product, project, task, decision, equipment, facility, labor, route_template, route_group, route_step, operation_template, decision_table]
+workflow: [resolve_target, compare_context, inspect_counterexamples, verify_outcomes, explain_limits]
+retrieval:
+  context_depth: 1
+  depth: 5
+  relation_types: [case_about, counterexample_to, derived_from_case, contains, depends_on, supplies, uses, participates_in, route_contains, group_contains, route_precedes, route_uses_operation, step_uses_equipment, step_needs_labor, step_occupies_facility, step_uses_material]
+  predicate_priority: [finding, risk_level, lead_time_days]
+required_models: []
+tool_policy:
+  allow: [resolve, get, query, neighbors, history, search, explain, context, propose]
+  durable_writes: changeset_only
+# Reference already published expert assets by evidenced ID only.
+reference_targets:
+  case_about: [route_template, route_group, route_step, operation_template]
+advisory_review:
+  experience_case:
+    verify_fields: [case_outcome, case_applicability, case_exclusions, case_lesson]
+    outcome: case_result_kind
+    positive: success
+    counterexamples: counterexample_to

@@ -1,0 +1,8 @@
+id: case_lesson
+label: 经验教训
+value: { type: text, cardinality: one }
+storage: { mode: attr }
+semantics:
+  description: Advisory takeaway. Never an executable rule.
+policy: { temporal: none, evidence: required, history: git_only, embedding: true, write: reviewed, freshness: stable, authority: git_authored, provenance_tier: B }
+status: { lifecycle: active, equivalent_to: }

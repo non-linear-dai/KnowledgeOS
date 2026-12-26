@@ -23,7 +23,7 @@ properties:
   summary:
     terms: {pref: {zh: 概述}, alt: [简介, 定位, 产品定位, 说明]}
   unit_cost:
-    terms: {pref: {zh: 单位成本}, alt: [单价, 标准成本, 成本]}
+    terms: {pref: {zh: 单位成本}, alt: [标准成本]}
     unit_aliases: {美元/件: USD_per_unit, 元/件: CNY_per_unit, 欧元/件: EUR_per_unit}
   lead_time_days:
     terms: {pref: {zh: 交期}, alt: [交货期, 标准交期, 供货周期, 交付周期]}

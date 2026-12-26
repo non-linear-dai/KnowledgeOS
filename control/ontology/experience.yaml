@@ -1,0 +1,51 @@
+concept_types:
+  - id: experience_case
+    label: 经验案例
+    description: A single advisory case with its own identity and reviewed observations.
+    status: { lifecycle: active, equivalent_to: }
+    properties:
+      - { predicate: case_context, required: true, cardinality: one, group: profile }
+      - { predicate: case_action, required: true, cardinality: one, group: profile }
+      - { predicate: case_rationale, required: false, cardinality: one, group: profile }
+      - { predicate: case_alternatives, required: false, cardinality: one, group: profile }
+      - { predicate: case_outcome, required: false, cardinality: one, group: profile }
+      - { predicate: case_lesson, required: false, cardinality: one, group: profile }
+      - { predicate: case_applicability, required: false, cardinality: one, group: profile }
+      - { predicate: case_exclusions, required: false, cardinality: one, group: profile }
+      - { predicate: case_result_kind, required: false, cardinality: one, group: profile }
+
+relation_types:
+  - id: case_about
+    label: 案例涉及
+    description: 案例涉及
+    status: { lifecycle: active, equivalent_to: }
+    mode: simple
+    connections:
+      - { source_type: experience_case, target_type: organization, source_cardinality: many, target_cardinality: many }
+      - { source_type: experience_case, target_type: market, source_cardinality: many, target_cardinality: many }
+      - { source_type: experience_case, target_type: product, source_cardinality: many, target_cardinality: many }
+      - { source_type: experience_case, target_type: project, source_cardinality: many, target_cardinality: many }
+      - { source_type: experience_case, target_type: task, source_cardinality: many, target_cardinality: many }
+      - { source_type: experience_case, target_type: decision, source_cardinality: many, target_cardinality: many }
+      - { source_type: experience_case, target_type: equipment, source_cardinality: many, target_cardinality: many }
+      - { source_type: experience_case, target_type: facility, source_cardinality: many, target_cardinality: many }
+      - { source_type: experience_case, target_type: labor, source_cardinality: many, target_cardinality: many }
+      - { source_type: experience_case, target_type: route_template, source_cardinality: many, target_cardinality: many }
+      - { source_type: experience_case, target_type: route_group, source_cardinality: many, target_cardinality: many }
+      - { source_type: experience_case, target_type: route_step, source_cardinality: many, target_cardinality: many }
+      - { source_type: experience_case, target_type: operation_template, source_cardinality: many, target_cardinality: many }
+      - { source_type: experience_case, target_type: decision_table, source_cardinality: many, target_cardinality: many }
+  - id: counterexample_to
+    label: 构成反例
+    description: 构成反例
+    status: { lifecycle: active, equivalent_to: }
+    mode: simple
+    connections:
+      - { source_type: experience_case, target_type: experience_case, source_cardinality: many, target_cardinality: many }
+  - id: derived_from_case
+    label: 参考过往案例
+    description: 参考过往案例
+    status: { lifecycle: active, equivalent_to: }
+    mode: simple
+    connections:
+      - { source_type: experience_case, target_type: experience_case, source_cardinality: many, target_cardinality: many }

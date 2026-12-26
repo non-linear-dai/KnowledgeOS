@@ -1,0 +1,19 @@
+{
+  "id":"support_merge","version":"1.0.0","label":"同一客户同一故障才允许合并工单","hit_policy":"UNIQUE",
+  "inputs":[
+    {"id":"same_customer","field":"same_customer","source":"facts","type":"boolean"},
+    {"id":"same_issue","field":"same_issue","source":"facts","type":"boolean"}
+  ],
+  "outputs":[{"id":"merge","type":"boolean"}],
+  "rules":[{
+    "id":"confirmed",
+    "when":{"same_customer":{"op":"eq","value":true},"same_issue":{"op":"eq","value":true}},
+    "then":{"merge":true}
+  }],
+  "default_output":{"merge":false},
+  "test_cases":[
+    {"id":"same","input":{"facts":{"same_customer":true,"same_issue":true}},"expected":{"result":{"merge":true}}},
+    {"id":"different","input":{"facts":{"same_customer":false,"same_issue":true}},"expected":{"result":{"merge":false}}},
+    {"id":"another_issue","input":{"facts":{"same_customer":true,"same_issue":false}},"expected":{"result":{"merge":false}}}
+  ]
+}

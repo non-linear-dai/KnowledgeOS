@@ -1,0 +1,39 @@
+format: knowledgeos.extraction-card.v1
+concept: experience_case
+card_version: 1.0.0
+card:
+  definition:
+    zh: 有明确情境和实际选择的单次经历。可记录失败、混合结果或尚未验证的经验。
+    en: A specific retrospective case with context and action.
+  recognition_cues: [复盘, 经验教训, 事件回顾, 备选方案]
+  positive_examples:
+    - {text: 交付复盘记录了首次联调延期后改用分批验收, note: 同时保留触发条件和实际措施}
+  negative_examples:
+    - {text: 今后建议分批验收, note: 孤立建议不能证明已经实施}
+  boundary_notes: [区分实际结果和预期效果, 逐字段引用原文, 缺失的适用范围和例外留空, 一次特批不能升级为普遍规则]
+terms:
+  pref: {zh: 经验案例}
+  alt: [复盘案例, 经验记录, 案例]
+identity:
+  keys: [{source: natural_key}]
+  minimum_fields: []
+properties:
+  case_context:
+    terms: {pref: {zh: 情境}, alt: [业务背景]}
+  case_action:
+    terms: {pref: {zh: 实际选择}, alt: [采取措施]}
+  case_rationale:
+    terms: {pref: {zh: 选择原因}, alt: [决策依据]}
+  case_alternatives:
+    terms: {pref: {zh: 备选方案}, alt: [放弃方案]}
+  case_outcome:
+    terms: {pref: {zh: 实际结果}, alt: [复盘结果]}
+  case_lesson:
+    terms: {pref: {zh: 经验教训}, alt: [复盘结论]}
+  case_applicability:
+    terms: {pref: {zh: 适用条件}, alt: [适用边界]}
+  case_exclusions:
+    terms: {pref: {zh: 不适用条件}, alt: [例外情形]}
+  case_result_kind:
+    terms: {pref: {zh: 结果分类}, alt: [结果评价]}
+    enum_map: {成功: success, 失败: failure, 部分成功: mixed, 未验证: unverified}

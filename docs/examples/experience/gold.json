@@ -1,0 +1,23 @@
+{
+  "kind": "synthetic",
+  "materials": [{
+    "file": "support.txt",
+    "concept": "experience_case",
+    "expected": [
+      {"key":"CS-001","predicate":"case_context","literal":"同一客户通过两个渠道报告同一问题","quote":"同一客户通过两个渠道报告同一问题"},
+      {"key":"CS-001","predicate":"case_action","literal":"合并工单并指定一位联系人","quote":"合并工单并指定一位联系人"},
+      {"key":"CS-001","predicate":"case_rationale","literal":"避免重复排查","quote":"避免重复排查"},
+      {"key":"CS-001","predicate":"case_alternatives","literal":"由两个渠道分别跟进","quote":"由两个渠道分别跟进"},
+      {"key":"CS-001","predicate":"case_outcome","literal":"沟通统一但首次响应延迟","quote":"沟通统一但首次响应延迟"},
+      {"key":"CS-001","predicate":"case_result_kind","literal":"mixed","quote":"部分成功"},
+      {"key":"CS-001","predicate":"case_lesson","literal":"合并前保留较早的响应期限","quote":"合并前保留较早的响应期限"},
+      {"key":"CS-001","predicate":"case_applicability","literal":"客户和故障均已确认相同","quote":"客户和故障均已确认相同"},
+      {"key":"CS-001","predicate":"case_exclusions","literal":"涉及不同客户或不同故障","quote":"涉及不同客户或不同故障"}
+    ]
+  }],
+  "reuse": [
+    {"id":"same","case_id":"CS-001","scenario":"同一客户重复报同一故障，保留较早响应期限","applicable":true},
+    {"id":"different","case_id":"CS-001","scenario":"两个客户出现相同症状","applicable":false},
+    {"id":"unknown","case_id":"CS-001","scenario":"同一客户的两次报障尚未确认是同一故障","applicable":false}
+  ]
+}

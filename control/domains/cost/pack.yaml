@@ -1,7 +1,7 @@
 id: cost
 label: Cost analysis
 default_skill: cost-rollup-analysis
-concept_scopes: [product, organization, equipment]
+concept_scopes: [product, organization, equipment, route_template, route_group, route_step, operation_template, decision_table]
 workflow:
   - resolve_target
   - traverse_components_materials_processes
@@ -10,8 +10,9 @@ workflow:
   - execute_deterministic_model
   - explain_trace_and_gaps
 retrieval:
-  depth: 2
-  relation_types: [contains, uses, supplies]
+  context_depth: 2
+  depth: 4
+  relation_types: [contains, uses, supplies, route_contains, group_contains, route_precedes, route_uses_operation, step_uses_equipment, step_uses_material]
   predicate_priority: [unit_cost, depreciation_cost_per_hour, rated_power, utilization_factor, lead_time_days, risk_level]
 required_models: [cost_rollup, equipment_hourly_depreciation, fx_conversion]
 tool_policy:

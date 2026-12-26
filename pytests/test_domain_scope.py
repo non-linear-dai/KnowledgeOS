@@ -8,7 +8,7 @@ from knowledge_os.domain_scope import domain_definition_ids, domain_scope
 def test_cost_scope_includes_dependencies_without_reverse_expansion(workspace):
     registry = Registry(Config(workspace))
     scope = domain_scope(registry, "cost")
-    assert set(scope["concept"]) == {"product", "organization", "equipment"}
+    assert set(scope["concept"]) == {"product", "organization", "equipment", "route_template", "route_group", "route_step", "operation_template", "decision_table"}
     assert set(scope["model"]) == {"cost_rollup", "equipment_hourly_depreciation", "fx_conversion"}
     assert {"acquisition_cost", "residual_value", "useful_life_hours", "depreciation_cost_per_hour", "legal_name"} <= set(scope["predicate"])
     assert "equipment_power_positive" in scope["business_constraint"]

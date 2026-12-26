@@ -16,7 +16,7 @@ from .core import Config, Registry, ValidationError, digest
 
 FORMAT = "knowledgeos.extraction-evaluation.v1"
 METRICS = ("instance_precision", "instance_recall", "field_precision", "field_recall",
-           "entity_link_accuracy", "evidence_localization_accuracy", "rule_signal_precision")
+           "entity_link_accuracy", "evidence_localization_accuracy", "rule_signal_precision", "rule_signal_recall")
 STRING = {"type": "string", "minLength": 1}
 
 
@@ -49,7 +49,7 @@ CASE = _object({"id": STRING, "source_document": STRING, "contract_request": {"t
                ["id", "source_document", "contract_request", "expected"])
 SUITE = _object({"format": {"const": FORMAT}, "id": STRING, "description": STRING,
                  "metrics": _object({name: _object({"min": {"type": "number", "minimum": 0, "maximum": 1}}, ["min"])
-                                     for name in METRICS}, list(METRICS)), "cases": _array(CASE, 1)},
+                                     for name in METRICS}, [m for m in METRICS if m != "rule_signal_recall"]), "cases": _array(CASE, 1)},
                 ["format", "id", "cases"])
 PREDICTIONS = _object({"format": {"const": "knowledgeos.extraction-predictions.v1"}, "suite_id": STRING,
                        "cases": _array(_object({"id": STRING, "submission": {"type": "object"}}, ["id", "submission"]))},
@@ -163,7 +163,7 @@ def score_case(case, source, submission, report):
                      fields_predicted=sum(len(item["fields"]) for item in predicted),
                      fields_expected=sum(len(item["fields"]) for item in gold["instances"]),
                      links_expected=sum("node_id" in item for item in gold["instances"]),
-                     rules_predicted=len(submission.get("rule_signals", [])))
+                     rules_predicted=len(submission.get("rule_signals", [])), rules_expected=len(gold["rule_signals"]))
     details = []
     for index, target in sorted(pairs.items()):
         item, expected = predicted[index], gold["instances"][target]
@@ -208,7 +208,8 @@ def _metrics(counts, thresholds):
                    "field_recall": ("fields_correct", "fields_expected"),
                    "entity_link_accuracy": ("links_correct", "links_expected"),
                    "evidence_localization_accuracy": ("evidence_correct", "fields_correct"),
-                   "rule_signal_precision": ("rules_correct", "rules_predicted")}
+                   "rule_signal_precision": ("rules_correct", "rules_predicted"),
+                   "rule_signal_recall": ("rules_correct", "rules_expected")}
     result = {}
     for name, (numerator, denominator) in definitions.items():
         correct, total = counts[numerator], counts[denominator]
@@ -235,6 +236,8 @@ def evaluate(config, suite_path, predictions_path):
     baseline_hash = _baseline_hash(config.root)
     thresholds = suite.get("metrics", registry.skills["document-instance-extraction"]["evaluation"]["metrics"])
     _validate(SUITE["properties"]["metrics"], thresholds, "thresholds")
+    # Legacy seven-metric suites inherit their rule precision threshold.
+    thresholds = {"rule_signal_recall": thresholds["rule_signal_precision"], **thresholds}
     results, source_hashes, totals = [], {}, Counter()
     for case in suite["cases"]:
         source_path = (suite_path.parent / case["source_document"]).resolve()
@@ -282,4 +285,4 @@ def evaluate(config, suite_path, predictions_path):
             "metrics": metrics, "cases": results, "missing_cases": missing,
             "manifest": {"suite_hash": digest(suite), "predictions_hash": digest(predictions), "source_hashes": source_hashes,
                          "registry_fingerprint": registry.fingerprint, "baseline_hash": baseline_hash,
-                         "baseline": "git_only", "scorer_version": "1.0.0"}}
+                         "baseline": "git_only", "scorer_version": "1.1.0"}}

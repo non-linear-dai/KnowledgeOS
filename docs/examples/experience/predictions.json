@@ -1,0 +1,5 @@
+[
+  {"id":"same","case_id":"CS-001","reuse":true},
+  {"id":"different","case_id":"CS-001","reuse":false},
+  {"id":"unknown","case_id":"CS-001","reuse":false}
+]

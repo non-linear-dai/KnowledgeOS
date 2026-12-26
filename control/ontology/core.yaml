@@ -54,6 +54,18 @@ concept_types:
       - { predicate: summary, required: false, cardinality: inherit, group: profile }
       - { predicate: finding, required: false, cardinality: inherit, group: governance }
       - { predicate: risk_level, required: false, cardinality: inherit, group: governance }
+  - id: labor
+    label: Labor role
+    description: Staffing requirement by role, without assignment of an individual.
+    status: { lifecycle: active, equivalent_to: }
+    properties:
+      - { predicate: summary, required: false, cardinality: inherit, group: profile }
+  - id: facility
+    label: Facility
+    description: A workshop, room or production area available to a route step.
+    status: { lifecycle: active, equivalent_to: }
+    properties:
+      - { predicate: summary, required: false, cardinality: inherit, group: profile }
   - id: equipment
     label: Equipment
     description: Capital equipment with measured properties and governed costing parameters.
@@ -211,3 +223,31 @@ relation_types:
     mode: simple
     connections:
       - { source_type: route_step, target_type: operation_template, source_cardinality: many, target_cardinality: one }
+  - id: step_uses_equipment
+    label: uses equipment
+    description: Versioned route step uses equipment. Quantities are in its resource plan.
+    status: { lifecycle: active, equivalent_to: }
+    mode: simple
+    connections:
+      - { source_type: route_step, target_type: equipment, source_cardinality: many, target_cardinality: many }
+  - id: step_needs_labor
+    label: requires labor role
+    description: Versioned route step requires labor role. Quantities are in its resource plan.
+    status: { lifecycle: active, equivalent_to: }
+    mode: simple
+    connections:
+      - { source_type: route_step, target_type: labor, source_cardinality: many, target_cardinality: many }
+  - id: step_occupies_facility
+    label: occupies facility
+    description: Versioned route step occupies facility. Quantities are in its resource plan.
+    status: { lifecycle: active, equivalent_to: }
+    mode: simple
+    connections:
+      - { source_type: route_step, target_type: facility, source_cardinality: many, target_cardinality: many }
+  - id: step_uses_material
+    label: uses material
+    description: Versioned route step uses material. Quantities are in its resource plan.
+    status: { lifecycle: active, equivalent_to: }
+    mode: simple
+    connections:
+      - { source_type: route_step, target_type: product, source_cardinality: many, target_cardinality: many }
