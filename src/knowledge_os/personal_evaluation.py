@@ -9,7 +9,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from .core import Config, ValidationError
-from .extraction_evaluation import STRING, _array, _object, _read, _validate
+from .extraction_evaluation import STRING, _array, _object, _read, _unique, _validate
 from .recovery import _copy_sources, authored_fingerprint
 from .service import Service
 
@@ -22,9 +22,12 @@ MATERIAL = _object({"file": STRING, "concept": STRING, "expected": _array(FIELD)
                     "model_cost": {"type": "string", "pattern": r"^[0-9]{1,12}(\.[0-9]{1,10})?$"}},
                    ["file", "concept", "expected"])
 QUERY = _object({"query": STRING, "expected_id": STRING}, ["query", "expected_id"])
+REUSE = _object({"id": STRING, "scenario": STRING, "case_id": STRING, "applicable": {"type": "boolean"}},
+                ["id", "scenario", "case_id", "applicable"])
+PREDICTION = _object({"id": STRING, "case_id": STRING, "reuse": {"type": "boolean"}}, ["id", "case_id", "reuse"])
 SUITE = _object({"kind": {"enum": ["synthetic", "real"]}, "materials": _array(MATERIAL, 1),
                  "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
-                 "queries": _array(QUERY), "top_k": {"type": "integer", "minimum": 1, "maximum": 50}},
+                 "reuse": _array(REUSE, 1), "queries": _array(QUERY), "top_k": {"type": "integer", "minimum": 1, "maximum": 50}},
                 ["kind", "materials"])
 
 
@@ -76,10 +79,32 @@ def _score(sample, expected):
     return counts
 
 
-def evaluate_personal(config, suite_path):
+def _reuse(gold, predictions_path):
+    if not gold and not predictions_path:
+        return None
+    if not gold or not predictions_path:
+        raise ValidationError("reuse evaluation requires both labels and saved predictions")
+    predictions = _read(predictions_path)
+    _validate(_array(PREDICTION, 1), predictions, "reuse predictions")
+    labels = _unique(gold, "reuse trial")
+    saved = _unique(predictions, "reuse prediction")
+    if labels.keys() != saved.keys() or any(saved[key]["case_id"] != row["case_id"] for key, row in labels.items()):
+        raise ValidationError("reuse predictions must cover the exact labeled trial and case IDs")
+    excluded = {key for key, row in labels.items() if not row["applicable"]}
+    applicable = labels.keys() - excluded
+    reused = {key for key, row in saved.items() if row["reuse"]}
+    misuse, missed = excluded & reused, applicable - reused
+    return {"trials": len(labels), "excluded": len(excluded), "applicable": len(applicable),
+            "misused": sorted(misuse), "missed": sorted(missed),
+            "misuse_rate": _ratio(len(misuse), len(excluded)), "miss_rate": _ratio(len(missed), len(applicable)),
+            "passed": bool(excluded and applicable and not misuse and not missed)}
+
+
+def evaluate_personal(config, suite_path, reuse_predictions=None):
     path = Path(suite_path).expanduser().resolve()
     suite = _read(path)
     _validate(SUITE, suite, "personal evaluation")
+    reuse = _reuse(suite.get("reuse"), reuse_predictions)
     cases, top_k = suite["materials"], suite.get("top_k", 5)
     costs = [Decimal(c["model_cost"]) for c in cases if "model_cost" in c]
     if costs and not suite.get("currency"):
@@ -116,6 +141,7 @@ def evaluate_personal(config, suite_path):
         times = [case[key] for case in cases if key in case]
         measurements[key] = sum(times) if len(times) == len(cases) else None
         measurements[key + "_samples"] = len(times)
-    return dict(kind=suite["kind"], passed=passed, baseline=baseline, materials=results, metrics=_metrics(total),
+    return dict(kind=suite["kind"], passed=passed and (reuse is None or reuse["passed"]), reuse=reuse,
+                baseline=baseline, materials=results, metrics=_metrics(total),
                 measurements=measurements, search=dict(ranks=ranks, top_k=top_k, top1=_ratio(ranks.count(1), len(ranks)),
                 hit_at_k=_ratio(sum(r is not None and r <= top_k for r in ranks), len(ranks))))

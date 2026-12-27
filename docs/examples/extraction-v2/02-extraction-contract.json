@@ -182,7 +182,6 @@
         }
       ],
       "relation_ids": [
-        "depends_on",
         "participates_in",
         "supplies",
         "uses"
@@ -424,9 +423,7 @@
           "publication_route": "upstream_source_system",
           "terms": {
             "alt": [
-              "单价",
-              "标准成本",
-              "成本"
+              "标准成本"
             ],
             "pref": {
               "zh": "单位成本"
@@ -867,7 +864,7 @@
           "role": "field",
           "selector": {
             "kind": "table_header",
-            "pattern": "^(单价|标准成本)$"
+            "pattern": "^(单位成本|标准成本)$"
           }
         },
         {

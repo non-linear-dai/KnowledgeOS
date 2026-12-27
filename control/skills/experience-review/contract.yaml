@@ -1,0 +1,14 @@
+format: knowledgeos.skill-contract.v1
+id: experience-review
+label: 企业经验复用
+entrypoint: SKILL.md
+domain: experience
+inputs:
+  required: [target]
+  optional: [as_of]
+tools: [resolve, get, search, context, neighbors, history, explain]
+deterministic_models: []
+output:
+  sections: [answer, original_context, alternatives, outcomes, counterexamples, applicability, knowledge_gaps]
+  citations_required: true
+success_criteria: {requires_claims: true, requires_citations: true}

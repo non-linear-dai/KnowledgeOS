@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from .core import NotFoundError, ValidationError, digest
+from .core import NotFoundError, ValidationError, digest, utcnow
 from .retrieval.graph import edge_ref
 from .retrieval.planner import intent, parse_time
 
@@ -93,18 +93,21 @@ class AgentService:
         matches, retrieval = [], {}
         text, as_of = parse_time(question, as_of)
         if target:
-            exact = self.service.db.first("SELECT id,type FROM node WHERE id=?", (target,))
+            exact = self.service.db.first("SELECT id,type,lifecycle FROM node WHERE id=?", (target,))
             if exact:
                 if exact["type"] not in pack.get("concept_scopes", []):
                     raise ValidationError(f"target type {exact['type']} is outside domain {domain} scope")
-                target = exact["id"]
+                resolved = exact
             else:
                 matches = [row for row in self.service.resolve(target)["data"] if row["type"] in pack.get("concept_scopes", [])]
                 if not matches:
                     raise NotFoundError(f"agent target not found: {target}")
                 if len(matches) != 1:
                     raise ValidationError("ambiguous agent target; provide an explicit id")
-                target = matches[0]["id"]
+                resolved = matches[0]
+            if resolved["type"] in self.registry.retrieval.get("advisory_concepts", []) and resolved["lifecycle"] != "active":
+                raise ValidationError("advisory target must be active")
+            target = resolved["id"]
         path_question = intent(text, self.registry.retrieval)[1]
         if not target or path_question:
             profile = self.registry.retrieval_profiles.get(domain, {})
@@ -137,7 +140,16 @@ class AgentService:
                 edges = {edge_ref(e): e for item in matches for e in item["path"]}
                 crltp["relations"]["edges"] = list(edges.values())
                 ids = {target} | {e[k] for e in edges.values() for k in ("src", "dst")}
-                crltp["relations"]["nodes"] = [n for n in crltp["relations"]["nodes"] if n["id"] in ids]
+                distances = {target: 0}
+                for match in matches:
+                    for distance, (direction, edge) in enumerate(zip(match["steps"], match["path"]), 1):
+                        end = edge["dst" if direction[0] == "+" else "src"]
+                        distances[end] = min(distance, distances.get(end, distance))
+                crltp["relations"]["nodes"] = [
+                    {**self.service.db.first("SELECT id,type,label,lifecycle FROM node WHERE id=?", (key,)),
+                     "distance": distance} for key, distance in distances.items()]
+                for identifier in sorted(ids - {target} - {item["id"] for item in matches}):
+                    self._node_evidence(evidence, identifier, historical_attrs={} if as_of else None)
                 for step in crltp["steps"]:
                     if step["dimension"] == "R":
                         step["result"] = len(edges)
@@ -162,6 +174,13 @@ class AgentService:
         for hit in matches:
             if "evidence_refs" in hit:
                 hit["evidence_refs"] = [ref for ref in hit["evidence_refs"] if ref in available]
+        advisory = self.registry.retrieval.get("advisory_concepts", [])
+        for item in evidence:
+            if item.get("kind") == "node" and item["type"] in advisory:
+                item["advisory_only"] = True
+                policy = pack.get("advisory_review", {}).get(item["type"])
+                if policy:
+                    item["case_review"] = self._advisory_review(item, policy, as_of)
         request = {"protocol_version": PROTOCOL_VERSION, "registry_fingerprint": self.fingerprint(),
                    "semantic_contract": {"profile": self.registry.semantic_profile, "vocabularies": self.registry._public(self.registry.vocabularies),
                                          "validation": "native-plus-generated-shacl"},
@@ -176,11 +195,37 @@ class AgentService:
                                     "Separate missing information into knowledge_gaps.",
                                     "Flag evidence_alerts for human review. Do not rely on affected facts as current.",
                                     "Use calculate for arithmetic, unit-sensitive values, schedules and policy decisions.",
+                                    "Advisory-only cases are precedents, never executable policy. Check exclusions, missing conditions and counterexamples.",
                                     "Recommendations are not executed. Durable changes require a separate ChangeSet operation."],
                    "output_schema": self._schema()}
         request["request_id"] = "agent-request:" + digest(request)
         request["request_hash"] = digest(request)
         return request
+
+    def _advisory_review(self, item, policy, as_of):
+        """Review flags only. No free-text condition is treated as a machine approval."""
+        attrs = item["attrs"]
+        fields = policy["verify_fields"]
+        flags = {"missing": [key for key in fields if not attrs.get(key)],
+                 "unverified": [key for key in attrs if key not in item.get("attribute_evidence", {})],
+                 "positive_outcome_reported": attrs.get(policy["outcome"]) == policy["positive"],
+                 "evidence_changed": bool(item.get("evidence_alerts")), "requires_human_judgment": True}
+        if not as_of:
+            if item["type"] == "experience_case":
+                from .outcomes import current
+                records = current(self.service, item["subject"])
+                flags["business_outcomes"] = [r for r in records if not r["deleted"]]
+                flags["outcome_conflict"] = any(
+                    r["result"] != attrs.get(policy["outcome"]) for r in flags["business_outcomes"])
+                flags["withdrawn_outcomes"] = sum(r["deleted"] for r in records)
+            links = self.service.db.execute("""SELECT e.valid_from,e.valid_to FROM edge e
+                JOIN node n ON n.id=e.src WHERE e.dst=? AND e.predicate=? AND n.lifecycle='active'""",
+                                            (item["subject"], policy["counterexamples"]))
+            instant = self.service._instant(utcnow())
+            flags["has_counterexamples"] = any(
+                (not r["valid_from"] or self.service._instant(r["valid_from"]) <= instant) and
+                (not r["valid_to"] or self.service._instant(r["valid_to"]) > instant) for r in links)
+        return flags
 
     def _node_evidence(self, evidence, identifier, *, historical_attrs=None):
         row = self.service.db.first("SELECT id,type,label,attrs_json,lifecycle,source_class,source_path,source_hash FROM node WHERE id=?", (identifier,))

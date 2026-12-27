@@ -56,7 +56,8 @@ OPERATORS = [
     (("低于", "少于", "小于", "<"), "lt"),
     (("等于", "为", "是", "="), "eq"),
 ]
-BOUND_OPERATORS = {"lower": "gte", "upper": "lte", "lower_exclusive": "gt", "upper_exclusive": "lt"}
+OPERATOR_TOKENS = {word: op for words, op in OPERATORS for word in words}
+OPERATOR_PATTERN = re.compile("|".join(map(re.escape, sorted(OPERATOR_TOKENS, key=len, reverse=True))))
 OPERATOR_SYMBOLS = {"gte": "≥", "lte": "≤", "gt": ">", "lt": "<", "eq": "=", "ne": "≠"}
 
 
@@ -545,7 +546,7 @@ class ExtractionV2:
             result["card"] = copy.deepcopy(entry["card"])
         return result
 
-    def concept_contract(self, concept_id, languages=None):
+    def concept_contract(self, concept_id, languages=None, *, scope=None):
         from .semantic_contract import SemanticContract
         concept = self.concepts[concept_id]
         card = self.cards.get(concept_id) or {}
@@ -556,7 +557,9 @@ class ExtractionV2:
                   "identity": copy.deepcopy(card.get("identity") or {"keys": [{"source": "natural_key"}], "minimum_fields": []}),
                   "properties": [self.property_contract(concept_id, binding, languages) for binding in concept.get("properties", [])],
                   "relation_ids": sorted(relation["id"] for relation in self.relations.values()
-                                         if any(concept_id in (edge["source_type"], edge["target_type"]) for edge in relation.get("connections", [])))}
+                                         if any(concept_id in (edge["source_type"], edge["target_type"])
+                                                and (scope is None or {edge["source_type"], edge["target_type"]} <= scope)
+                                                for edge in relation.get("connections", [])))}
         if not result["terms"]["alt"]:
             del result["terms"]["alt"]
         if card.get("card"):
@@ -590,6 +593,32 @@ class ExtractionV2:
                               "summary": f"状态：{lifecycle}；" + "；".join(checks)})
         return slots
 
+    def reference_targets(self, scope):
+        """Only explicitly selected domains can grant references to protected types."""
+        targets = {}
+        for name in scope.get("domains") or []:
+            pack = self.registry.domain(name)
+            for relation, types in pack.get("reference_targets", {}).items():
+                if relation not in pack["retrieval"]["relation_types"]:
+                    continue
+                allowed = set(types) & set(pack["concept_scopes"]) & set(self.profile["excluded_concepts"])
+                targets.setdefault(relation, set()).update(allowed)
+        return targets
+
+    def scoped_relations(self, concepts, scope=None, languages=None):
+        references = self.reference_targets(scope or {})
+        relations = []
+        for relation in self.relations.values():
+            allowed = set(concepts) | references.get(relation["id"], set())
+            endpoints = [{"source_type": edge["source_type"], "target_type": edge["target_type"]}
+                         for edge in relation.get("connections", [])
+                         if edge["source_type"] in concepts and edge["target_type"] in allowed]
+            if endpoints:
+                labels = self._languages({"en": relation.get("label") or relation["id"]}, languages)
+                relations.append({"id": relation["id"], "labels": labels, "endpoints": endpoints,
+                                  "mode": "reified" if relation.get("mode") == "reified" else "simple"})
+        return relations
+
     def contract(self, request):
         self.check_message(request, "contract_request")
         scope = request.get("scope") or {}
@@ -609,16 +638,13 @@ class ExtractionV2:
                    "scope": {key: value for key, value in (("domains", scope_key["domains"]), ("concepts", concepts)) if value},
                    "limits": dict(self.profile["limits"]),
                    "acceptance": dict(self.profile["acceptance"]),
-                   "concepts": [self.concept_contract(identifier, languages) for identifier in concepts]}
+                   "concepts": [self.concept_contract(identifier, languages, scope=set(concepts)) for identifier in concepts]}
         if "relations" in include:
-            relations = []
-            for relation in self.relations.values():
-                endpoints = [{"source_type": edge["source_type"], "target_type": edge["target_type"]}
-                             for edge in relation.get("connections", []) if edge["source_type"] in concepts and edge["target_type"] in concepts]
-                if endpoints:
-                    relations.append({"id": relation["id"], "labels": self._languages({"en": relation.get("label") or relation["id"]}, languages),
-                                      "mode": "reified" if relation.get("mode") == "reified" else "simple", "endpoints": endpoints})
+            relations = self.scoped_relations(concepts, scope, languages)
             message["relations"] = relations
+            for concept in message["concepts"]:
+                concept["relation_ids"] = sorted(r["id"] for r in relations if any(
+                    concept["id"] in edge.values() for edge in r["endpoints"]))
         if "recipes" in include:
             message["recipes"] = self.select_recipes(scope.get("document_type"), scope.get("source_kind"), concepts)
         if "rule_slots" in include:
@@ -1098,7 +1124,7 @@ class ExtractionV2:
         engine = ExtractionV2(self.service)
         if kind == "card":
             engine.cards = {**engine.cards, checked["concept"]: checked}
-            result["contract"] = engine.concept_contract(checked["concept"])
+            result["contract"] = engine.concept_contract(checked["concept"], scope={checked["concept"]})
             concepts = [checked["concept"]]
         elif kind == "recipe":
             engine.recipes = {**engine.recipes, checked["id"]: checked}
@@ -1114,12 +1140,8 @@ class ExtractionV2:
             from .extraction_instructions import render
             draft_contract = {"contract_id": "draft-preview", "registry_fingerprint": self.registry.fingerprint,
                               "limits": dict(engine.profile["limits"]), "acceptance": dict(engine.profile["acceptance"]),
-                              "concepts": [engine.concept_contract(identifier) for identifier in concepts],
-                              "relations": [{"id": relation["id"], "labels": {"en": relation.get("label") or relation["id"]},
-                                             "endpoints": [{"source_type": edge["source_type"], "target_type": edge["target_type"]}
-                                                           for edge in relation.get("connections", []) if edge["source_type"] in concepts and edge["target_type"] in concepts]}
-                                            for relation in engine.relations.values()
-                                            if any(edge["source_type"] in concepts and edge["target_type"] in concepts for edge in relation.get("connections", []))],
+                              "concepts": [engine.concept_contract(identifier, scope=set(concepts)) for identifier in concepts],
+                              "relations": engine.scoped_relations(concepts),
                               "recipes": engine.select_recipes(None, None, concepts), "rule_slots": engine.rule_slots(concepts),
                               "lexicon": engine.lexicon(concepts)}
             result["instructions"] = render(draft_contract)
@@ -1737,7 +1759,7 @@ class _Evaluation:
                 issues.append(_issue("UNKNOWN_LOCAL_REF", "error", f"{reference['local_id']} 不是本次提交中的实例", path))
                 return None
             return {"local": target, "type": target["concept"]}
-        node = self.db.first("SELECT id,type,source_class FROM node WHERE id=?", (reference["node_id"],))
+        node = self.db.first("SELECT id,type,source_class,lifecycle FROM node WHERE id=?", (reference["node_id"],))
         if not node:
             issues.append(_issue("RELATION_ENDPOINT_INVALID", "error", f"实例 {reference['node_id']} 不存在", path))
             return None
@@ -1766,6 +1788,27 @@ class _Evaluation:
         target = self._endpoint(item["target"], path + "/target", result["issues"])
         if source is None or target is None:
             return result
+        if source["type"] not in self.scope["concepts"]:
+            result["issues"].append(_issue("RELATION_ENDPOINT_INVALID", "error", "关系起点超出抽取范围", path))
+            return result
+        if target["type"] not in self.scope["concepts"]:
+            allowed = self.engine.reference_targets(self.scope).get(item["predicate"], set())
+            node = target.get("node", {})
+            if target["type"] not in allowed or node.get("lifecycle") != "active":
+                result["issues"].append(_issue("RELATION_ENDPOINT_INVALID", "error", "目标未启用或超出契约引用范围", path))
+                return result
+            identifier = node["id"]
+            if not any(re.search(r"(?<![A-Za-z0-9_:.-])" + re.escape(identifier) + r"(?![A-Za-z0-9_:.-])",
+                                 anchor["quote"]) for anchor in anchors):
+                result["issues"].append(_issue("VALUE_NOT_IN_EVIDENCE", "error", "引用受保护对象须有完整版本标识的原文证据", path))
+                return result
+            if not hasattr(self, "_hidden_assets"):
+                self._hidden_assets = self.engine.service._unpublished_template_assets()
+            routes, operations = self._hidden_assets
+            owner = "route:" + ":".join(identifier.split(":")[1:3])
+            if identifier in operations or owner in routes:
+                result["issues"].append(_issue("RELATION_ENDPOINT_INVALID", "error", "引用目标尚未验证发布", path))
+                return result
         if not any(edge["source_type"] == source["type"] and edge["target_type"] == target["type"] for edge in definition.get("connections", [])):
             result["issues"].append(_issue("RELATION_ENDPOINT_INVALID", "error",
                                            f"关系 {item['predicate']} 不允许 {source['type']} → {target['type']}", path))
@@ -2084,9 +2127,12 @@ class _Evaluation:
             kind, _, rest = hint.partition(":")
             identifier, _, version = rest.partition("@")
             definition = sources.get(kind, {}).get(identifier)
-            if definition and str(definition.get("version")) == version:
+            if (definition and str(definition.get("version")) == version
+                    and definition.get("status", {}).get("lifecycle") in ("active", "draft")
+                    and definition.get("scope", {}).get("subject_concept") == signal.get("subject_concept")
+                    and any(item.get("predicate") == signal.get("predicate") for item in definition.get("inputs", []))):
                 return kind, definition, None
-            return None, None, _issue("OTHER", "warning", f"logic_ref_hint {hint} 未登记，改按主体概念和属性查找", None)
+            return None, None, _issue("OTHER", "warning", f"logic_ref_hint {hint} 未登记或与主体、属性不符，请复核", None)
         subject, predicate = signal.get("subject_concept"), signal.get("predicate")
         if not subject or not predicate:
             return None, None, None
@@ -2102,18 +2148,60 @@ class _Evaluation:
             return kind, definition, None
         return None, None, None
 
-    def _operator(self, signal, qualifiers):
-        raw = nfkc(signal.get("operator_raw") or "").strip()
-        for words, operator in OPERATORS:
-            if raw and any(raw == word or raw.startswith(word) for word in words):
-                return operator
-        if qualifiers.get("bound") in BOUND_OPERATORS:
-            return BOUND_OPERATORS[qualifiers["bound"]]
-        statement = nfkc(signal["statement"]["raw"])
-        for words, operator in OPERATORS[:5]:
-            if any(word in statement for word in words):
-                return operator
-        return None
+    def _rule_parts(self, signal, path, issues):
+        """Check literal components against the same anchored clause before normalization."""
+        statement = _fold(signal["statement"]["raw"])
+        value = signal.get("value") or {}
+        for key, raw in (("scope_raw", signal.get("scope_raw")), ("value/raw", value.get("raw")),
+                         ("value/unit_raw", value.get("unit_raw"))):
+            if raw is None:
+                continue
+            part = _fold(raw)
+            supported = part and part in statement
+            if key == "value/raw" and part:
+                # Do not accept 5 from 15 or 0.5, or a partial decimal.
+                supported = re.search(r"(?<![0-9.+−-])" + re.escape(part) + r"(?![0-9]|[.][0-9])", statement)
+            if key == "value/unit_raw":
+                # A model-supplied unit must accompany this number.
+                number = _fold(value["raw"])
+                phrase = number if number.endswith(part) else number + part
+                supported = bool(part) and re.search(
+                    r"(?<![0-9.+−-])" + re.escape(phrase.replace(" ", "")) + r"(?![a-zA-Z])",
+                    statement.replace(" ", ""))
+            if not supported:
+                issues.append(_issue("VALUE_NOT_IN_EVIDENCE", "error", "规则分量未在同一条款中得到支持", path + "/" + key))
+        # Match longest tokens first, e.g. 不得低于 cannot support 低于.
+        tokens = OPERATOR_TOKENS
+        matches = OPERATOR_PATTERN.findall(statement)
+        raw = _fold(signal.get("operator_raw") or "")
+        if raw and raw not in matches:
+            if raw in tokens or raw not in statement:
+                issues.append(_issue("VALUE_NOT_IN_EVIDENCE", "error", "比较符与原文不符", path + "/operator_raw"))
+            return None
+        return tokens.get(raw) if raw else (tokens[matches[0]] if len(matches) == 1 else None)
+
+    def _exact_threshold(self, signal, anchors, definition, qualifiers):
+        """Only a complete, single, explicitly universal clause may skip review."""
+        scope = signal.get("scope_raw")
+        subject = signal.get("subject_concept")
+        if (not scope or signal.get("applies_to") or signal["kind"] != "threshold"
+                or signal.get("operator_raw") not in OPERATOR_TOKENS or not signal.get("value") or qualifiers
+                or definition.get("status", {}).get("lifecycle") != "active"
+                or definition.get("scope") != {"subject_concept": subject}
+                or len(definition.get("checks", [])) != 1 or len(definition.get("inputs", [])) != 1
+                or definition["inputs"][0].get("role") != "subject"):
+            return False
+        card = self.engine.cards.get(subject, {})
+        label = card.get("terms", {}).get("pref", {}).get("zh")
+        prop = card.get("properties", {}).get(signal.get("predicate"), {}).get("terms", {}).get("pref", {}).get("zh")
+        if not label or not prop or scope not in ("所有" + label, "全部" + label):
+            return False
+
+        def compact(text):
+            return _fold(text).replace(" ", "").rstrip("。.")
+        expected = compact(scope + prop + signal["operator_raw"] + signal["value"]["raw"])
+        return (compact(signal["statement"]["raw"]) == expected and len(anchors) == 1 and len(self.blocks) == 1
+                and compact(self.blocks[anchors[0]["block_id"]]["text"]) == expected)
 
     def _base_amount(self, literal, unit):
         units = self.registry.units
@@ -2125,8 +2213,7 @@ class _Evaluation:
     def _rule_signal(self, index, signal):
         path = f"/rule_signals/{index}"
         result = {"local_id": signal["local_id"], "outcome": "rejected", "issues": []}
-        if signal["local_id"] in self.duplicates and any(item["local_id"] == signal["local_id"] for item in
-                                                         self.submission["instances"] + (self.submission.get("relations") or [])):
+        if signal["local_id"] in self.duplicates:
             result["issues"].append(_issue("DUPLICATE_LOCAL_ID", "error", "local_id 与其他项重复", path + "/local_id"))
             return result
         anchors, issues = self.engine._anchors(signal["statement"]["evidence"], path + "/statement/evidence", self.blocks)
@@ -2137,12 +2224,22 @@ class _Evaluation:
             result["issues"].append(_issue("VALUE_NOT_IN_EVIDENCE", "error", "条款原文未出现在证据引文中", path + "/statement/raw"))
             return result
         subject, predicate_id = signal.get("subject_concept"), signal.get("predicate")
-        if subject and subject not in self.engine.concepts:
-            result["issues"].append(_issue("CONCEPT_UNKNOWN", "error", f"概念 {subject} 未登记", path + "/subject_concept"))
+        if subject and subject not in self.scope["concepts"]:
+            result["issues"].append(_issue("CONCEPT_UNKNOWN", "error", f"概念 {subject} 不在当前抽取范围", path + "/subject_concept"))
             return result
         if predicate_id and (predicate_id not in self.registry.predicates or subject and predicate_id not in
                              {binding["predicate"] for binding in self.engine.concepts[subject].get("properties", [])}):
             result["issues"].append(_issue("PREDICATE_NOT_BOUND", "error", f"{predicate_id} 未绑定到 {subject or '任何概念'}", path + "/predicate"))
+            return result
+        for position, ref in enumerate(signal.get("applies_to", [])):
+            ref_path = f"{path}/applies_to/{position}"
+            endpoint = self._endpoint(ref, ref_path, result["issues"])
+            if endpoint and (endpoint["type"] not in self.scope["concepts"] or subject and endpoint["type"] != subject):
+                result["issues"].append(_issue("RELATION_ENDPOINT_INVALID", "error", "规则适用对象类型不符", ref_path))
+        operator = self._rule_parts(signal, path, result["issues"])
+        if signal.get("confidence", 1) < self.profile["acceptance"]["min_confidence"]:
+            result["issues"].append(_issue("CONFIDENCE_BELOW_THRESHOLD", "error", "规则信号置信度不足", path))
+        if _errors(result["issues"]):
             return result
         kind, definition, hint_issue = self._find_logic(signal)
         if hint_issue:
@@ -2159,11 +2256,10 @@ class _Evaluation:
                     extracted["unit"] = normalized["unit"]
             except NormalizationError as exc:
                 result["issues"].append(_issue(exc.code, "warning", f"规则阈值无法规范化：{exc.message}", path + "/value"))
-        operator = self._operator(signal, qualifiers)
         if operator:
             extracted["operator"] = operator
         scope = signal.get("scope_raw") or ("specific instances" if signal.get("applies_to") else None)
-        extracted["scope"] = scope or f"all {subject}" if subject else scope
+        extracted["scope"] = scope or "unknown"
         if definition is None:
             result.update({"outcome": "no_existing_logic", "next_action": "draft_new_logic",
                            "comparison": {"extracted": {key: value for key, value in extracted.items() if value is not None}}})
@@ -2194,15 +2290,20 @@ class _Evaluation:
             if extracted.get("operator") and extracted["operator"] != existing["operator"] or extracted.get("value") is not None and self._threshold_differs(existing, extracted):
                 differences.append("阈值不同：" + f"{OPERATOR_SYMBOLS.get(existing['operator'], existing['operator'])} {existing['value']} {existing.get('unit', '')}".strip()
                                    + " 与 " + f"{OPERATOR_SYMBOLS.get(extracted.get('operator'), extracted.get('operator') or '?')} {extracted.get('value', '?')} {extracted.get('unit', '')}".strip())
-            if signal.get("scope_raw") or signal.get("applies_to"):
-                differences.append("适用范围更窄：" + (signal.get("scope_raw") or "限定的具体实例"))
+        exact = self._exact_threshold(signal, anchors, definition, qualifiers)
+        if not exact or not extracted.get("value") or not operator:
+            if not scope:
+                differences.append("适用范围未知，不能推定全局适用")
+            else:
+                differences.append("适用范围及条款需复核：" + scope)
+        if definition.get("status", {}).get("lifecycle") != "active":
+            differences.append("仅匹配草稿，须独立复核")
         comparison = {"extracted": {key: value for key, value in extracted.items() if value is not None}}
         if existing is not None:
             comparison["existing"] = existing
         if differences:
             comparison["differences"] = differences
-            narrower = bool(signal.get("scope_raw") or signal.get("applies_to"))
-            result.update({"outcome": "differs_from_existing", "next_action": "clarify_scope" if narrower else "review_logic_version"})
+            result.update({"outcome": "differs_from_existing", "next_action": "review_logic_version" if exact else "clarify_scope"})
             self._queue_rule(signal, result, comparison)
         else:
             result.update({"outcome": "matches_existing", "next_action": "none"})
@@ -2222,7 +2323,8 @@ class _Evaluation:
     def _queue_rule(self, signal, result, comparison):
         self.queue.append({"kind": "rule_signal", "local_id": signal["local_id"], "target_id": result.get("logic_ref"),
                            "reason": "规则条款与已发布逻辑不一致或尚无对应逻辑，请在规则与决策工作台按版本流程处理",
-                           "payload": {"statement": signal["statement"], "subject_concept": signal.get("subject_concept"),
+                           "payload": {"statement": signal["statement"], "applies_to": signal.get("applies_to", []),
+                                       "subject_concept": signal.get("subject_concept"),
                                        "predicate": signal.get("predicate"), "outcome": result["outcome"],
                                        "next_action": result.get("next_action"), "comparison": comparison or result.get("comparison")}})
 

@@ -22,6 +22,8 @@ def traverse(service, anchor, steps, types, output_types, as_of, info):
             if len(rows) > 500:
                 info["truncated"] = True
             for row in rows[:500]:
+                if row["type"] in service.registry.retrieval.get("advisory_concepts", []) and row["lifecycle"] != "active":
+                    continue
                 if row["valid_from"] and service._instant(row["valid_from"]) > instant:
                     continue
                 if row["valid_to"] and service._instant(row["valid_to"]) <= instant:

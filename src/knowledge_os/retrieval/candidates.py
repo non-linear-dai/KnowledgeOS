@@ -86,6 +86,8 @@ def recall(service, term, types, historical, mode, info, *, anchor=False):
     hits = {}
 
     def add(row, score, reason, **extra):
+        if row["type"] in service.registry.retrieval.get("advisory_concepts", []) and row["lifecycle"] != "active":
+            return
         key = row["id"]
         if key not in hits:
             hits[key] = {**row, "score": 0., "reasons": []}

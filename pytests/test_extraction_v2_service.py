@@ -431,7 +431,7 @@ def test_extraction_assets_are_edited_through_governed_changesets(service, works
     assert equipment["card"]["exists"] and equipment["card"]["source_path"] == "control/extraction/v2/cards/equipment.yaml"
     assert {item["predicate"] for item in equipment["properties"]} >= {"rated_power", "utilization_factor"}
     assert next(item for item in equipment["properties"] if item["predicate"] == "rated_power")["publication_route"] == "upstream_source_system"
-    assert [item["id"] for item in assets["recipes"]] == ["supplier_review_minutes"] and assets["profile"]["exists"]
+    assert [item["id"] for item in assets["recipes"]] == ["retrospective", "supplier_review_minutes"] and assets["profile"]["exists"]
     card = copy.deepcopy(equipment["card"]["document"])
     card["properties"]["rated_power"]["terms"]["alt"].append("电机功率")
     card["properties"]["rated_power"]["unit_aliases"] = {"千瓦特": "kW"}

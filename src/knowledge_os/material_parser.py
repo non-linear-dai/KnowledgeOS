@@ -174,7 +174,10 @@ def _vision(data, pages):
     if sdk:
         cmd.extend(["-sdk", sdk])
     cmd.extend([str(Path(__file__).with_name("recognize.swift")), *map(str, pages)])
-    result = subprocess.run(cmd, input=data, capture_output=True, timeout=35)
+    try:
+        result = subprocess.run(cmd, input=data, capture_output=True, timeout=35)
+    except subprocess.TimeoutExpired as exc:
+        raise MaterialError("本机文字识别超时，请分批识别或提供外部 OCR 结果") from exc
     if result.returncode or len(result.stdout) > 6_000_000:
         raise MaterialError("本地文字识别失败，请检查 Swift 和 Vision 或提供 OCR 结果")
     return json.loads(result.stdout)
@@ -199,6 +202,8 @@ def parse(data, ext):
             raise MaterialError("每次最多识别 12 页扫描件")
         if scan or ext != "pdf":
             for line in _vision(data, scan):
+                if line.pop("cpu_fallback", False):
+                    doc.notes.add("本机 Vision 默认计算失败，已使用 CPU 重试，识别结果仍需核对")
                 if line.pop("retry", False):
                     doc.notes.add("已对低置信度区域复识，采用两次读数一致且识别质量更高的结果")
                 doc.add("paragraph", **line)

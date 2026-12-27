@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import __contract_version__, __version__
+from . import experience
 from .compiler import Compiler, card_assertion, decode_assertion
 from .core import Config, ConflictError, NotFoundError, Registry, ValidationError, digest, frontmatter, json_text, utcnow
 from .models import ModelEngine
@@ -427,7 +428,15 @@ class Service:
             if not historical:
                 card["knowledge_gaps"] = list(dict.fromkeys(card.get("knowledge_gaps", []) + ["historical_attributes_unavailable"]))
         retrieval = pack.get("retrieval", {})
-        relations = self.neighbors(identifier, retrieval.get("relation_types"), retrieval.get("depth", 1), as_of, recorded_as_of)["data"]
+        depth = retrieval.get("context_depth", retrieval.get("depth", 1))
+        relations = self.neighbors(identifier, retrieval.get("relation_types"), depth, as_of, recorded_as_of)["data"]
+        advisory = self.registry.retrieval.get("advisory_concepts", [])
+        if advisory and not recorded_as_of:
+            hidden = {n["id"] for n in relations["nodes"] if n.get("type") in advisory and n.get("lifecycle") != "active"}
+            if hidden:
+                relations["nodes"] = [n for n in relations["nodes"] if n["id"] not in hidden]
+                relations["edges"] = [e for e in relations["edges"] if not hidden.intersection((e["src"], e["dst"]))]
+                card["key_relations"] = [e for e in card.get("key_relations", []) if e.get("dst") not in hidden]
         assertions = self._visible_assertions(identifier, as_of, recorded_as_of, snapshot)
         if predicate:
             assertions = [item for item in assertions if item["predicate"] == predicate]
@@ -521,6 +530,11 @@ class Service:
             item["actor_info"] = who(item["actor"])
             if item["status"] in ("proposed", "review_required"):
                 item["governance"] = self.participants.review_decision(principal_id, item["actor"], item["risk"])
+                if (item.get("proposal_metadata") or {}).get("experience"):
+                    try:
+                        experience.independent(self, principal_id, item["actor"])
+                    except ValidationError as exc:
+                        item["governance"] = {"allowed": False, "reason": str(exc), "self_review": False, "basis": None}
         return items
 
     def inbox(self, principal_id):
@@ -610,6 +624,8 @@ class Service:
             governed = self.participants.review_decision(reviewer, row["actor"], row["risk"]) if decision == "approved" else {"allowed": True, "self_review": False}
             if not governed["allowed"]:
                 raise ValidationError(governed["reason"])
+            if decision == "approved":
+                experience.check_change(self, row, reviewer=reviewer, note=note)
             review_note = str(note or "").strip() or f"governance decision: {decision}"
             if governed["self_review"]:
                 review_note = f"［个人模式自审］{review_note}"
@@ -652,6 +668,10 @@ class Service:
                     blockers.append(governed["reason"].split("（")[0])
                 elif governed["self_review"]:
                     blockers.append("批量审核不支持自审，请逐条审核")
+                try:
+                    experience.check_consumers(self, json.loads(row["patch_json"]))
+                except (ConflictError, ValidationError) as exc:
+                    blockers.append(str(exc))
                 if ChangePlan(self).revision(row["target_source"]) != row["base_revision"]:
                     blockers.append("来源已变化，需要重新提交")
             items.append({"id": identifier, "title": row["title"] or row["reason"], "target_source": row["target_source"],
@@ -704,6 +724,7 @@ class Service:
             node = self.db.first("SELECT id FROM node WHERE source_path=?", (row["target_source"],))
             if not node or alerts(self, node["id"]):
                 raise ConflictError("实例或来源已变化，请重新核对后再发布")
+        experience.check_change(self, row, publisher=publisher)
         actual = plan.revision(row["target_source"])
         accepted = {actual}
         if not plan.is_git_source(row["target_source"]):
@@ -725,6 +746,7 @@ class Service:
                         else {"kind": "upstream_source_system", "verified_revision": source_revision,
                               "source_ref": row["target_source"]})
         with self.db.transaction():
+            experience.check_change(self, row, publisher=publisher)
             current = self.db.first("SELECT status,lock_version FROM changeset WHERE id=?", (id,))
             if not current or current["status"] != "approved" or current["lock_version"] != row["lock_version"]:
                 raise ConflictError("ChangeSet changed concurrently")
@@ -777,6 +799,7 @@ class Service:
         if row["status"] != "approved":
             raise ValidationError("changeset must be approved before source application")
         plan = ChangePlan(self)
+        experience.check_change(self, row, publisher=publisher)
         current_revision = plan.revision(row["target_source"])
         if row["source_revision"] and current_revision == row["source_revision"]:
             plan.verify(row["target_source"], json.loads(row["expected_json"]))

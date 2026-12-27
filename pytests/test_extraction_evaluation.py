@@ -178,3 +178,12 @@ def test_invalid_inputs_fail_closed(inputs, kind):
         edit(suite, lambda d: d.update(metrics={name: {"min": 1.1} for name in METRICS}))
     with pytest.raises(ValidationError):
         evaluate(config, suite, predictions)
+
+
+def test_missing_rules_are_counted_even_with_legacy_thresholds(inputs):
+    config, suite, predictions = inputs
+    edit(suite, lambda d: d.update(metrics={m: {"min": 0.85} for m in METRICS if m != "rule_signal_recall"}))
+    edit(predictions, lambda d: message(d).update(rule_signals=[]))
+    result = evaluate(config, suite, predictions)
+    recall = result["metrics"]["rule_signal_recall"]
+    assert recall["score"] == 0 and recall["min"] == 0.85 and not result["passed"]

@@ -22,7 +22,7 @@ knowledgeos extract-v2-evaluate \
 
 评测只替换提交的 `mode` 和契约引用：固定为 `precheck`，重新签发当前 Git 注册表的契约，以便相同历史输出能对比不同控制版本。它不会修改原始文件，或修复预测的取值、身份和锚点。报告同时保留原始和重放提交哈希。因此这是“当前 Git 基线下重放保存输出”，不是重现原 Agent 当时的运行环境。
 
-指标门槛默认来自抽取 Skill 的 `evaluation.metrics`。套件可用相同结构的 `metrics` 覆盖全部七项（每项 `{min: 0..1}`）；报告逐项记录实际门槛。默认值为示例，企业须自行校准。空分母返回 `score: null` 和 `not_evaluated`，不会被当成满分；所有七项都须有覆盖并通过。
+指标门槛默认来自抽取 Skill 的 `evaluation.metrics`。套件可用相同结构的 `metrics` 覆盖全部八项（每项 `{min: 0..1}`）；旧套件缺少规则信号召回率时沿用其规则信号精确率门槛。报告逐项记录实际门槛。默认值为示例，企业须自行校准。空分母返回 `score: null` 和 `not_evaluated`，不会被当成满分；所有八项都须有覆盖并通过。
 
 ## 评分口径
 
@@ -37,6 +37,7 @@ knowledgeos extract-v2-evaluate \
 | entity_link_accuracy | 预检解析 ID 与标注一致数 / 所有标注了已有 node_id 的实体数；漏抽同样失分 |
 | evidence_localization_accuracy | 值正确且字段证据完全一致数 / 正确字段数；须与字段召回率一起看 |
 | rule_signal_precision | 概念、谓词、规范阈值、范围及条款证据全部一致的规则信号数 / 预测规则信号数 |
+| rule_signal_recall | 同一口径的正确规则信号数 / 人工标注规则信号数 |
 
 字段规范值以服务端预检为准。`conflict` 或 `upstream_required` 的正确取值可以得分，计分不意味着允许发布。证据按块 ID、Unicode 码点偏移、引文、角色逐项精确比对，忽略排列顺序，保留重复次数；未写角色按协议视为 `value`。预检虽能修正 `normalized_exact` 偏移，评分仍使用 Agent 原始偏移，以暴露定位误差。规则信号当前只计精度，不能表示规则召回率；关系抽取尚未评分。
 

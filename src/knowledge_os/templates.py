@@ -394,8 +394,11 @@ class TemplateWorkbench:
                 raise ValidationError("expected_operations must be a nonnegative integer")
         return {"group_count": len(groups), "step_count": len(steps), "operation_count": len(operations), "case_count": len(cases)}
 
-    def preview(self, spec, case):
+    def preview(self, spec, case, *, compile_only=False):
         self.validate(spec, check_refs=False)
+        if not compile_only:
+            from .experience import check_consumers
+            check_consumers(self.service, {"op": "template_package", "template": spec})
         if not isinstance(case, dict) or not isinstance(case.get("facts", {}), dict) or not isinstance(case.get("sets", {}), dict):
             raise ValidationError("preview case needs facts and sets objects")
         facts, sets = case.get("facts", {}), case.get("sets", {})

@@ -13,7 +13,7 @@ def _measure(engine, submission, document, blocks, scope):
     # Reuse only the old input. Both passes see today's graph and their own config.
     allowed = set(engine.extractable())
     concepts = [c for c in scope["concepts"] if c in allowed]
-    report = _Evaluation(engine, copy.deepcopy(submission)).run_snapshot({"concepts": concepts}, document, blocks)
+    report = _Evaluation(engine, copy.deepcopy(submission)).run_snapshot({**scope, "concepts": concepts}, document, blocks)
     fields, identities, routed = {}, {}, {}
     for instance in report["instances"]:
         key = instance["local_id"]

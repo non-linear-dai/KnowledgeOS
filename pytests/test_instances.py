@@ -155,7 +155,7 @@ def test_domain_filters_every_record_kind_before_counts_and_pagination(service):
     before = service.ledger.verify()
     cost = service.instances(domain="cost", limit=200)["data"]
     pm = service.instances(domain="pm", limit=200)["data"]
-    assert {item["id"] for item in cost["domains"]} == {"cost", "industry", "pm"}
+    assert {item["id"] for item in cost["domains"]} == {"cost", "industry", "pm", "experience"}
     assert cost["domain"] == "cost" and cost["total"] == cost["overall_total"]
     assert {item["kind"] for item in cost["items"]} == {"concept", "relation", "predicate", "model"}
     node_types = {row["id"]: row["type"] for row in service.db.execute("SELECT id,type FROM node")}

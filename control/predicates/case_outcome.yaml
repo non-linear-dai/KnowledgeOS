@@ -1,0 +1,8 @@
+id: case_outcome
+label: 实际结果
+value: { type: text, cardinality: one }
+storage: { mode: attr }
+semantics:
+  description: Narrative of observed results. Reference authoritative operational records separately.
+policy: { temporal: none, evidence: required, history: git_only, embedding: true, write: reviewed, freshness: stable, authority: git_authored, provenance_tier: B }
+status: { lifecycle: active, equivalent_to: }

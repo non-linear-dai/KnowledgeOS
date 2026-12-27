@@ -567,20 +567,20 @@ def test_recorded_time_keeps_earlier_snapshot(service, workspace):
 def test_control_studio_and_portable_agent_skill(service, workspace):
     control = service.control_plane()["data"]
     assert control["contract_version"] == "4.6"
-    assert len(control["ontology"]["concept_types"]) == 14
-    assert len(control["ontology"]["relation_types"]) == 10
-    assert len(control["predicates"]) == 34
+    assert len(control["ontology"]["concept_types"]) == 17
+    assert len(control["ontology"]["relation_types"]) == 17
+    assert len(control["predicates"]) == 43
     assert {"route_template", "route_group", "route_step", "operation_template", "decision_table"}.issubset(
         {item["id"] for item in control["ontology"]["concept_types"]})
     assert set(control["models"]) == {"cost_rollup", "schedule_variance", "project_risk_score", "equipment_hourly_depreciation", "fx_conversion", "operation_cycle_time", "operation_energy"}
     assert len(control["units"]) == 9
     assert len(control["currencies"]) == 4
-    assert set(control["domains"]) == {"cost", "industry", "pm"}
+    assert set(control["domains"]) == {"cost", "industry", "pm", "experience"}
     studio = service.studio()["data"]
-    assert len(studio["definitions"]) == 92
-    assert studio["coverage"]["concept"] == 14
-    assert studio["coverage"]["relation"] == 10
-    assert studio["coverage"]["predicate"] == 34
+    assert len(studio["definitions"]) == 112
+    assert studio["coverage"]["concept"] == 17
+    assert studio["coverage"]["relation"] == 17
+    assert studio["coverage"]["predicate"] == 43
     assert studio["coverage"]["unit"] == 9
     assert studio["coverage"]["currency"] == 4
     assert next(item for item in studio["definitions"] if item["id"] == "risk_level")["source_path"] == "control/predicates/risk_level.yaml"
@@ -695,7 +695,7 @@ def test_python_cli_command_surface(workspace):
         return json.loads(completed.stdout)
     version = subprocess.run([sys.executable, str(entry), "--version"], cwd=repository,
                              capture_output=True, text=True, encoding="utf-8", timeout=20)
-    assert version.returncode == 0 and version.stdout.strip() == "4.8.0"
+    assert version.returncode == 0 and version.stdout.strip() == "4.9.0"
     assert run("doctor")["healthy"]
     assert run("rebuild")["files"] == 5
     assert run("control")["data"]["contract_version"] == "4.6"

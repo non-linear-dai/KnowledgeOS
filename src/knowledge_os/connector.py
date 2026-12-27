@@ -6,6 +6,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+from . import outcomes
 from .compiler import Compiler
 from .core import ConflictError, ValidationError, digest, json_text, load_yaml, utcnow
 from .values import validate_value
@@ -29,12 +30,22 @@ class Connector:
 
     def ingest_ndjson(self, input_path, mapping_path, isolate_errors=False):
         mapping = load_yaml(Path(mapping_path))
-        records = [json.loads(line) for line in Path(input_path).read_text(encoding="utf-8-sig").splitlines() if line.strip()]
+        lines = [line for line in Path(input_path).read_text(encoding="utf-8-sig").splitlines() if line.strip()]
+        records = lines if isolate_errors else [json.loads(line) for line in lines]
+        if not isinstance(mapping.get("record_id_field"), str):
+            raise ValidationError("missing connector record_id_field")
         counters = {"records": len(records), "ingested": 0, "skipped": 0, "rejected": []}
-        for record in records:
+        for item in records:
             record_id = None
             try:
+                record = json.loads(item) if isolate_errors else item
                 record_id = str(field(record, mapping["record_id_field"]))
+                if mapping.get("kind") == outcomes.KIND:
+                    changed = outcomes.ingest(self.service, mapping, record)
+                    counters["ingested" if changed else "skipped"] += 1
+                    continue
+                if mapping.get("source_system", "").split(":")[0] == "outcome" or mapping.get("authority_class") == outcomes.KIND:
+                    raise ValidationError("reserved outcome connector namespace")
                 version = str(field(record, mapping["version_field"])) if mapping.get("version_field") else None
                 source_hash = digest(record)
                 source_ref_id = ":".join((mapping["source_system"], mapping["source_object"], record_id))
@@ -53,7 +64,7 @@ class Connector:
                             raise ConflictError("conflicting connector version at same timestamp")
                 self.ingest_record(mapping, record, record_id, version, source_hash, source_ref_id)
                 counters["ingested"] += 1
-            except (ValidationError, ConflictError) as exc:
+            except (ValidationError, ConflictError, json.JSONDecodeError) as exc:
                 if not isolate_errors:
                     raise
                 counters["rejected"].append({"record_id": record_id, "error": str(exc)})
@@ -63,6 +74,9 @@ class Connector:
         rows = self.db.execute("SELECT * FROM connector_record ORDER BY observed_at,source_ref_id,CAST(version AS INTEGER)")
         for row in rows:
             mapping, record = json.loads(row["mapping_json"]), json.loads(row["record_json"])
+            if mapping.get("kind") == outcomes.KIND:
+                outcomes.ingest(self.service, mapping, record, replay=True)
+                continue
             self.ingest_record(mapping, record, str(field(record, mapping["record_id_field"])), row["version"],
                                row["source_hash"], row["source_ref_id"], replay=True)
 

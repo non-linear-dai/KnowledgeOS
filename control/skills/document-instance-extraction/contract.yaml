@@ -79,6 +79,7 @@ evaluation:
     entity_link_accuracy: {min: 0.95}
     evidence_localization_accuracy: {min: 0.98}
     rule_signal_precision: {min: 0.90}
+    rule_signal_recall: {min: 0.90}
   record_run_manifest: true
 
 output:

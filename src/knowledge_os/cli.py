@@ -133,6 +133,7 @@ def parser():
     sub.add_argument("--submission", required=True)
     sub = commands.add_parser("evaluate-personal", help="score local files and searches against a personal gold suite")
     sub.add_argument("--suite", required=True)
+    sub.add_argument("--reuse-predictions", help="saved case reuse judgments for the labeled scenarios")
     sub = commands.add_parser("extract-v2-evaluate", help="score saved extraction outputs against a gold suite in disposable workspaces")
     sub.add_argument("--suite", required=True, help="gold suite JSON manifest")
     sub.add_argument("--predictions", required=True, help="saved Agent submissions for the suite")
@@ -147,6 +148,8 @@ def parser():
     sub.add_argument("--kind")
     sub.add_argument("--status", default="open")
     sub.add_argument("--limit", type=int, default=100)
+    sub = commands.add_parser("experience-impact")
+    sub.add_argument("--target")
     sub = commands.add_parser("ingest")
     sub.add_argument("--input", required=True)
     sub.add_argument("--mapping", required=True)
@@ -264,7 +267,7 @@ def run(argv=None):
         return 0 if checks["healthy"] else 1
     if args.command == "evaluate-personal":
         from .personal_evaluation import evaluate_personal
-        report = evaluate_personal(config, args.suite)
+        report = evaluate_personal(config, args.suite, args.reuse_predictions)
         print(json.dumps({"data": report}, ensure_ascii=False, indent=2))
         return 0 if report["passed"] else 1
     if args.command == "extract-v2-evaluate":
@@ -384,6 +387,9 @@ def run(argv=None):
                 result = service.extraction_v2_feedback(args.concept, args.since, args.until)
             elif command == "extract-v2-queue":
                 result = service.extraction_v2_queue(args.kind, args.status, args.limit)
+            elif command == "experience-impact":
+                from .experience import impact
+                result = impact(service, args.target)
             elif command == "ingest":
                 from .connector import Connector
                 result = Connector(service).ingest_ndjson(args.input, args.mapping, args.isolate_errors)

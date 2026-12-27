@@ -200,3 +200,25 @@ def test_batch_reuses_definitions_not_validation_outcomes(service, workspace):
     assert normal == results(True)
     assert normal[0] == normal[-1] == "ok" and "ok" not in normal[1:3]
     assert service.ledger.verify()["valid"]
+
+
+def test_vision_retry_keeps_original_confidence_and_reports_timeout(monkeypatch):
+    import subprocess
+    from knowledge_os import material_parser as parser
+
+    monkeypatch.setattr(parser.sys, "platform", "darwin")
+    line = {"text": "故障复盘", "page": 1, "bbox": [0, 0, 1, 1],
+            "recognition_confidence": 0.42, "cpu_fallback": True}
+    monkeypatch.setattr(parser.subprocess, "run", lambda *args, **kw:
+                        subprocess.CompletedProcess([], 0, stdout=json.dumps([line]).encode()))
+    parsed = parser.parse(b"sample", "png")
+    assert any("CPU" in note for note in parsed["notes"])
+    block, = parsed["blocks"]
+    assert "cpu_fallback" not in block and block["recognition_confidence"] == 0.42
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired("vision", 35)
+
+    monkeypatch.setattr(parser.subprocess, "run", timeout)
+    with pytest.raises(parser.MaterialError, match="识别超时"):
+        parser.parse(b"sample", "png")

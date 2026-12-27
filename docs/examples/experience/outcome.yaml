@@ -1,0 +1,10 @@
+kind: experience_outcome
+source_system: support_demo
+source_object: ticket
+record_id_field: ticket_id
+case_id_field: case_id
+version_field: revision
+timestamp_field: updated_at
+result_field: outcome
+deleted_field: withdrawn
+validation_input_field: sample

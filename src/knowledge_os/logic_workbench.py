@@ -329,13 +329,19 @@ class LogicWorkbench:
             raise ValidationError("standalone logic packages accept decision tables or decision models")
         return {path: document}
 
-    def propose(self, *, actor, kind, definition, reason, base_revision, idempotency_key=None, assistance=None):
+    def propose(self, *, actor, kind, definition, reason, base_revision, idempotency_key=None, assistance=None, experience=None):
         from .authoring import assistance_metadata
         definition = self.prepare(kind, definition)
         assisted = assistance_metadata(assistance, definition) if assistance is not None else None
         tests = self.tests(kind, definition)
         if not tests["passed"]:
             raise ValidationError("logic publication requires at least one passing regression case and no failing cases")
+        metadata = {"workbench": "business_logic", "tests": tests}
+        if assisted:
+            metadata["assistance"] = assisted
+        if experience is not None:
+            from .experience import promotion
+            metadata["experience"] = promotion(self.service, actor, kind, definition, experience, tests)
         if kind in ("decision_table", "decision_model"):
             documents = self.render_asset(kind, definition)
             target, patch, operations = next(iter(documents)), {"op": "logic_asset", "kind": kind, "definition": definition}, []
@@ -356,7 +362,14 @@ class LogicWorkbench:
         return self.service.propose(actor=actor, target_source=target, patch=patch, operations=operations,
                                     reason=reason, risk="high", title=f"业务逻辑 · {definition.get('label', definition['id'])} · {definition['version']}",
                                     base_revision=base_revision, idempotency_key=idempotency_key,
-                                    proposal_metadata={"workbench": "business_logic", "tests": tests, **({"assistance": assisted} if assisted else {})})
+                                    proposal_metadata=metadata)
+
+    def _check_current(self, kind, definition):
+        from .experience import check_tables, check_consumers
+        if kind == "decision_table":
+            check_tables(self.service, {asset_ref(kind, definition): definition})
+        elif kind == "decision_model":
+            check_consumers(self.service, {"op": "logic_asset", "kind": kind, "definition": definition})
 
     def run(self, *, ref, actor, facts=None, entity_bindings=None, as_of=None, idempotency_key=None):
         if not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 200:
@@ -382,6 +395,7 @@ class LogicWorkbench:
         result = self.evaluate(kind, definition, facts)
         identifier, now = str(uuid.uuid4()), utcnow()
         with self.service.db.transaction():
+            self._check_current(kind, definition)
             self.service.db.write("INSERT INTO durable.logic_run(id,asset_ref,actor,request_key,request_hash,recorded_at,record_json) VALUES(?,?,?,?,?,?,?)",
                                    (identifier, ref, actor, idempotency_key, request_hash, now, json_text({"kind": kind, "mode": mode,
                                     "definition": definition, "source_path": path, "definition_hash": digest(definition), "input": facts,
@@ -408,7 +422,7 @@ class LogicWorkbench:
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         return [self.decode_run(row) for row in self.service.db.execute("SELECT * FROM durable.logic_run" + where + " ORDER BY recorded_at DESC,id DESC LIMIT 100", params)]
 
-    def replay(self, identifier):
+    def replay(self, identifier, compare_ref=None):
         row = self.service.db.first("SELECT * FROM durable.logic_run WHERE id=?", (identifier,))
         if not row:
             raise NotFoundError("logic run not found")
@@ -420,4 +434,16 @@ class LogicWorkbench:
         from .models import ModelEngine
         service.models = ModelEngine(service.registry, service.db, service.audit)
         result = LogicWorkbench(service).evaluate(record["kind"], record["definition"], record["input"])
-        return {"id": identifier, "matches_recorded": digest(result) == digest(record["result"]), "result": result}
+        report = {"id": identifier, "matches_recorded": digest(result) == digest(record["result"]), "result": result}
+        if compare_ref:
+            kind, definition, _ = self.resolve(compare_ref)
+            if (kind not in ("decision_table", "decision_model") or kind != record["kind"]
+                    or definition["id"] != record["definition"]["id"]
+                    or definition.get("status", {}).get("lifecycle", "active") != "active"):
+                raise ValidationError("comparison requires a published active version of the same decision")
+            self._check_current(kind, definition)
+            current = self.evaluate(kind, definition, record["input"])
+            key = "output" if kind == "decision_model" else "result"
+            report["comparison"] = {"ref": compare_ref, "result": current,
+                                    "changed": any(record["result"].get(k) != current.get(k) for k in ("status", key))}
+        return report

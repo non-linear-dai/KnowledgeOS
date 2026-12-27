@@ -1,0 +1,8 @@
+id: case_rationale
+label: 选择原因
+value: { type: text, cardinality: one }
+storage: { mode: attr }
+semantics:
+  description: Reason given for the action, distinct from observed results.
+policy: { temporal: none, evidence: required, history: git_only, embedding: true, write: reviewed, freshness: stable, authority: git_authored, provenance_tier: B }
+status: { lifecycle: active, equivalent_to: }

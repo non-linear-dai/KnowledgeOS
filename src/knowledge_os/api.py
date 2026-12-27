@@ -336,6 +336,9 @@ class KnowledgeHandler(BaseHTTPRequestHandler):
     def _dispatch(self, path, p, body, principal):
         s = self.service
         from .service import envelope
+        if path == "/v1/experience/impact":
+            from .experience import impact
+            return envelope(impact(s, p.get("target")), quality={"durable_write": False})
         if path.startswith("/v1/logic"):
             from .logic_workbench import LogicWorkbench
             from .service import envelope
@@ -351,12 +354,12 @@ class KnowledgeHandler(BaseHTTPRequestHandler):
                     raise ValidationError("logic proposals require a catalog baseline")
                 return workbench.propose(actor=principal["id"], kind=body["kind"], definition=body["definition"],
                                           reason=body["reason"], base_revision=body["base_revision"], idempotency_key=body.get("idempotency_key"),
-                                          assistance=body.get("assistance"))
+                                          assistance=body.get("assistance"), experience=body.get("experience"))
             if path == "/v1/logic/run":
                 return envelope(workbench.run(ref=body["ref"], actor=principal["id"], facts=body.get("facts"), entity_bindings=body.get("entity_bindings"),
                                                as_of=body.get("as_of"), idempotency_key=body.get("idempotency_key")))
             if path == "/v1/logic/replay":
-                return envelope(workbench.replay(body["id"]), quality={"durable_write": False})
+                return envelope(workbench.replay(body["id"], body.get("compare_ref")), quality={"durable_write": False})
         if path == "/v1/authoring/tasks":
             return s.authoring_tasks()
         if path == "/v1/authoring/context":
