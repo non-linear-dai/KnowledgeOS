@@ -53,7 +53,7 @@ def test_threshold_only_explicit_complete_active_clause_can_match(service, works
 
     assert check()["outcome"] == "differs_from_existing"
     path = workspace / "control/constraints/business/equipment_power_positive.yaml"
-    path.write_text(path.read_text().replace("lifecycle: draft", "lifecycle: active"))
+    path.write_text(path.read_text(encoding="utf-8").replace("lifecycle: draft", "lifecycle: active"), encoding="utf-8")
     service.refresh_registry()
     service.compile()
     assert check()["outcome"] == "matches_existing"

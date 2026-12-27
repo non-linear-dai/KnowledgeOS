@@ -17,12 +17,12 @@ EXAMPLES = Path(__file__).resolve().parents[1] / "docs/examples/experience"
 
 def ingest(service, *records, isolate=False):
     path = service.config.root / "tickets.ndjson"
-    path.write_text("".join(json.dumps(row) + "\n" for row in records))
+    path.write_text("".join(json.dumps(row) + "\n" for row in records), encoding="utf-8")
     return Connector(service).ingest_ndjson(path, EXAMPLES / "outcome.yaml", isolate)
 
 
 def ticket(case, **updates):
-    return {**json.loads((EXAMPLES / "outcome.ndjson").read_text()), "case_id": case, "outcome": "success",
+    return {**json.loads((EXAMPLES / "outcome.ndjson").read_text(encoding="utf-8")), "case_id": case, "outcome": "success",
             "sample": table()["test_cases"][0]["input"], **updates}
 
 
@@ -156,13 +156,13 @@ def test_negative_feedback_from_a_new_case_links_to_the_original_run(service, ve
     run = wb.run(ref=ref, actor="expert", facts=facts, idempotency_key="abc")
     followup = add_case(service, "PM03", "客户变更交付要求", "拆分交付")
     mapping = service.config.root / "run.yaml"
-    mapping.write_text((EXAMPLES / "outcome.yaml").read_text() + "run_id_field: run_id\n")
+    mapping.write_text((EXAMPLES / "outcome.yaml").read_text(encoding="utf-8") + "run_id_field: run_id\n", encoding="utf-8")
     record = ticket(followup, ticket_id="T003", updated_at=run["recorded_at"], outcome="failure", run_id=run["id"])
     path = service.config.root / "run.ndjson"
-    path.write_text(json.dumps(dict(record, sample={"facts": {"size": "999"}})))
+    path.write_text(json.dumps(dict(record, sample={"facts": {"size": "999"}})), encoding="utf-8")
     with pytest.raises(ValidationError, match="input mismatch"):
         Connector(service).ingest_ndjson(path, mapping)
-    path.write_text(json.dumps(record))
+    path.write_text(json.dumps(record), encoding="utf-8")
     Connector(service).ingest_ndjson(path, mapping)
     report = impact(service, followup)
     assert report["review_cases"][0]["case_id"] == followup
@@ -177,13 +177,13 @@ def test_evaluation_scores_exclusions_independently_and_preserves_unknowns(servi
     result = evaluate_personal(service.config, suite, predictions)
     assert result["passed"] and result["metrics"]["correct"] == result["metrics"]["evidence_hits"] == 9
     assert result["measurements"]["review_seconds"] is result["measurements"]["model_cost"] is None
-    data = json.loads(predictions.read_text())
+    data = json.loads(predictions.read_text(encoding="utf-8"))
     data[2]["reuse"], data[0]["reuse"] = True, False
     path = tmp_path / "predictions.json"
-    path.write_text(json.dumps(data))
+    path.write_text(json.dumps(data), encoding="utf-8")
     report = evaluate_personal(service.config, suite, path)
     assert not report["passed"] and report["reuse"]["misuse_rate"] == 0.5 and report["reuse"]["miss_rate"] == 1
-    path.write_text(json.dumps(data[:2]))
+    path.write_text(json.dumps(data[:2]), encoding="utf-8")
     with pytest.raises(ValidationError, match="exact"):
         evaluate_personal(service.config, suite, path)
 
@@ -231,7 +231,7 @@ def test_support_promotion_invalidated_by_new_counterexample(service):
     case = add_case(service, "CS02", "确认同一客户同一故障", "合并工单", target="org:acme",
                     extra=dict(case_outcome="按时响应", case_result_kind="成功", case_applicability="同一客户同一故障",
                                case_exclusions="不同客户或不同故障", case_lesson="保留最早的响应期限"))
-    definition = json.loads((EXAMPLES / "support-rule.json").read_text())
+    definition = json.loads((EXAMPLES / "support-rule.json").read_text(encoding="utf-8"))
     inputs = definition["test_cases"][0]["input"]
     ingest(service, ticket(case, sample=inputs))
     wb = LogicWorkbench(service)
